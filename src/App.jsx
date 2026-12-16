@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Tesseract from 'tesseract.js';
 import {
   ArrowUpDown,
   ChevronLeft,
@@ -42,6 +43,11 @@ export default function App() {
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
   const [pointXCount, setPointXCount] = useState(5);
+  const [manualInput, setManualInput] = useState('');
+  const [manualNearbyCount, setManualNearbyCount] = useState(5);
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
   const [allSites, setAllSites] = useState(() => {
     try {
       const saved = localStorage.getItem(DATASET_STORAGE_KEY);
@@ -359,6 +365,202 @@ export default function App() {
     await computeRoute(nextStops, false);
   };
 
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    const onInstalled = () => setDeferredPrompt(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    setDeferredPrompt(null);
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const csv = [
+      'Site ID,Latitude,Longitude,Road Name,Status',
+      'KL-001,3.147100,101.705600,Jalan Sultan Ismail,Pending',
+      'KL-002,3.149200,101.708100,Jalan Raja Chulan,Pending',
+      'KL-003,3.151800,101.711400,Jalan Ampang,Pending',
+      'KL-004,3.144500,101.703200,Jalan Bukit Bintang,Pending',
+      'KL-005,3.142100,101.699800,Jalan Pudu,Pending',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'skyroute-sample-poles.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAddNearestFromStop = async (anchorStop, count = 4) => {
+    if (!filteredSites.length) return;
+    const activeIds = new Set(stops.map((s) => s.id));
+    const nearest = filteredSites
+      .filter((s) => !s.completed && !activeIds.has(s.id) && s.id !== anchorStop.id)
+      .map((s) => ({ site: s, dist: corridorDistanceKm(anchorStop, s) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, count)
+      .map((item) => item.site);
+
+    if (!nearest.length) {
+      setStatusMsg('No more uncompleted poles nearby.');
+      return;
+    }
+
+    const nextStops = [...stops, ...nearest];
+    const nextSelected = new Set(selectedIds);
+    nearest.forEach((s) => nextSelected.add(s.id));
+    setSelectedIds(nextSelected);
+    setStops(nextStops);
+    await computeRoute(nextStops, true);
+  };
+
+  const handleManualFillGps = () => {
+    if (!navigator.geolocation) {
+      setStatusMsg('Geolocation unavailable on this device.');
+      return;
+    }
+    setStatusMsg('Getting GPS location...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setManualInput(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`);
+        setStatusMsg('GPS coordinates filled.');
+      },
+      () => setStatusMsg('Unable to get GPS location.'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const parseManualCoords = () => {
+    const [latStr, lngStr] = manualInput.split(',').map((v) => v.trim());
+    const lat = parseFloat(latStr);
+    const lng = parseFloat(lngStr);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setStatusMsg('Enter valid Lat, Long (e.g. 3.1471, 101.7056)');
+      return null;
+    }
+    return { lat, lng };
+  };
+
+  const handleManualAddPoint = async () => {
+    const coords = parseManualCoords();
+    if (!coords) return;
+    const customStop = {
+      id: `custom-${Date.now()}`,
+      siteId: `Point (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`,
+      lat: coords.lat,
+      lng: coords.lng,
+      roadName: 'Custom Coordinate',
+      completed: false,
+      isPointX: stops.length === 0,
+    };
+    const nextStops = [...stops, customStop];
+    setStops(nextStops);
+    if (nextStops.length >= 2) {
+      await computeRoute(nextStops, false);
+    } else {
+      setStatusMsg('Added custom point to Manual Pick.');
+    }
+  };
+
+  const handleManualSearchNearby = async () => {
+    const coords = parseManualCoords();
+    if (!coords || !filteredSites.length) return;
+    const anchor = {
+      id: `custom-${Date.now()}`,
+      siteId: 'Point X',
+      lat: coords.lat,
+      lng: coords.lng,
+      roadName: 'Custom Coordinate',
+      completed: false,
+      isPointX: true,
+    };
+    const activeIds = new Set(stops.map((s) => s.id));
+    const nearest = filteredSites
+      .filter((s) => !s.completed && !activeIds.has(s.id))
+      .map((s) => ({ site: s, dist: corridorDistanceKm(anchor, s) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, manualNearbyCount)
+      .map((item) => item.site);
+
+    if (!nearest.length) {
+      setStatusMsg('No uncompleted poles available near that coordinate.');
+      return;
+    }
+
+    const nextStops = stops.length === 0 ? [anchor, ...nearest] : [...stops, anchor, ...nearest];
+    const nextSelected = new Set(selectedIds);
+    nearest.forEach((s) => nextSelected.add(s.id));
+    setSelectedIds(nextSelected);
+    setStops(nextStops);
+    await computeRoute(nextStops, true);
+  };
+
+  const handleOcrImage = async (file) => {
+    if (!file) return;
+    setOcrLoading(true);
+    setOcrStatus('Scanning image for coordinates...');
+    try {
+      const {
+        data: { text },
+      } = await Tesseract.recognize(file, 'eng');
+      const regex =
+        /(1\.[0-9]{2,}|[2-6]\.[0-9]{2,}|7\.[0-4][0-9]*)\s*[,;\s\t\r\n/|]+\s*((?:99\.[5-9]|1[01][0-9]\.[0-9]+|120\.0+)[0-9]*)/g;
+      const extracted = [];
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        const lat = parseFloat(match[1]);
+        const lng = parseFloat(match[2]);
+        if (lat >= 1.0 && lat <= 7.5 && lng >= 99.5 && lng <= 120.0) {
+          extracted.push(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+        }
+      }
+      if (!extracted.length) {
+        setOcrStatus('No Malaysia/KL coordinates found in image.');
+        return;
+      }
+      const nextText = pasteText.trim()
+        ? `${pasteText.trim()}\n${extracted.join('\n')}`
+        : extracted.join('\n');
+      setPasteText(nextText);
+      setOcrStatus(`Extracted ${extracted.length} coordinates from image`);
+      const parsed = parseCoordinateLines(nextText);
+      if (parsed.length > 0) {
+        setStops(parsed);
+        await computeRoute(parsed, true);
+      }
+    } catch (err) {
+      setOcrStatus(`OCR failed: ${err.message}`);
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  const handlePasteBox = (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (file) handleOcrImage(file);
+        return;
+      }
+    }
+  };
+
   const handleStartFromPointX = useCallback(
     async (anchor, count = pointXCount) => {
       if (!filteredSites.length) return;
@@ -483,7 +685,7 @@ export default function App() {
             : 'border-slate-200 bg-white/90'
         }`}
       >
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+        <div className="flex w-full max-w-none flex-wrap items-center justify-between gap-3 px-3 lg:px-5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black shadow">
               SR
@@ -555,7 +757,7 @@ export default function App() {
       </header>
 
       {/* Main Split-Pane Layout */}
-      <main className="mx-auto w-full max-w-[1600px] flex-1 flex flex-col md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[420px_1fr] print-container">
+      <main className="w-full max-w-none flex-1 flex flex-col md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[460px_1fr] xl:grid-cols-[500px_1fr] print-container">
         {/* Left Sidebar (Hidden on Print) */}
         <aside
           className={`no-print order-2 md:order-1 flex flex-col w-full flex-1 overflow-y-auto border-t md:border-t-0 md:border-r p-4 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
@@ -601,13 +803,35 @@ export default function App() {
           {/* Mode A: Quick Paste */}
           {activeTab === 'paste' && (
             <div className="space-y-2.5">
-              <label className="block text-xs font-semibold text-slate-400">
-                Paste 1–20 lines of Lat, Long (Ctrl+V supported)
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-400">
+                  Paste 1–20 lines of Lat, Long (Ctrl+V supported)
+                </label>
+                <label className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer">
+                  <span>{ocrLoading ? 'Scanning...' : '📷 Upload / Paste Screenshot (OCR)'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={ocrLoading}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleOcrImage(file);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              {ocrStatus && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-300">
+                  {ocrStatus}
+                </div>
+              )}
               <textarea
                 rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
+                onPaste={handlePasteBox}
                 placeholder="3.14709888, 101.70561203&#10;3.14891200N 101.71124500E | POLE-02"
                 className={`w-full rounded-xl border p-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-amber-500 ${
                   darkMode
@@ -885,17 +1109,69 @@ export default function App() {
                   )}
 
                   {bulkMode === 'manual' && (
-                    <div className="flex items-center justify-between text-xs text-sky-300">
-                      <span>Click pins on map to pick ({stops.length} selected)</span>
-                      {stops.length >= 2 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs text-sky-300">
+                        <span>Click pins on map to pick ({stops.length} selected)</span>
+                        {stops.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => computeRoute(stops, false)}
+                            className="rounded bg-sky-500 px-2 py-1 font-semibold text-slate-950 cursor-pointer"
+                          >
+                            Route Picked
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={manualInput}
+                          onChange={(e) => setManualInput(e.target.value)}
+                          placeholder="Enter Lat, Long (e.g. 3.1471, 101.7056)"
+                          className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                        />
                         <button
                           type="button"
-                          onClick={() => computeRoute(stops, false)}
-                          className="rounded bg-sky-500 px-2 py-1 font-semibold text-slate-950 cursor-pointer"
+                          onClick={handleManualFillGps}
+                          className="shrink-0 rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
                         >
-                          Route Picked
+                          📍 GPS
                         </button>
-                      )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleManualAddPoint}
+                          disabled={loadingRoute}
+                          className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer disabled:opacity-40"
+                        >
+                          + Add Point
+                        </button>
+                        <div className="flex items-center gap-0.5 rounded-lg bg-slate-900/80 p-0.5 text-[10px] font-semibold">
+                          {[5, 10].map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => setManualNearbyCount(cnt)}
+                              className={`px-1.5 py-1 rounded-md cursor-pointer ${
+                                manualNearbyCount === cnt
+                                  ? 'bg-sky-500 text-slate-950'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {cnt}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleManualSearchNearby}
+                          disabled={loadingRoute}
+                          className="flex-1 rounded-lg bg-sky-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-40"
+                        >
+                          Search &amp; Add Nearby ({manualNearbyCount})
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1041,6 +1317,78 @@ export default function App() {
             </div>
           )}
 
+          {/* Empty State Cards (Before Dataset Upload) */}
+          {allSites.length === 0 && stops.length === 0 && (
+            <div className="space-y-3">
+              <div
+                className={`rounded-xl border p-3 ${
+                  darkMode
+                    ? 'border-slate-800 bg-slate-900/70'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <h3 className="text-xs font-bold text-amber-400 mb-2">
+                  Operations &amp; Skylift Parameters
+                </h3>
+                <div className="grid grid-cols-3 gap-2 text-[11px]">
+                  <div className="rounded-lg bg-slate-950/50 p-2 border border-slate-800/70">
+                    <div className="text-slate-400 text-[10px]">Free Radius Limit</div>
+                    <div className="font-bold text-emerald-400">9.5 km</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/50 p-2 border border-slate-800/70">
+                    <div className="text-slate-400 text-[10px]">Surcharge Rate</div>
+                    <div className="font-bold text-amber-300">RM 4.00/km</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/50 p-2 border border-slate-800/70">
+                    <div className="text-slate-400 text-[10px]">Default Shift</div>
+                    <div className="font-bold text-sky-300">5 / 10 Poles</div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl border p-3 space-y-2.5 ${
+                  darkMode
+                    ? 'border-slate-800 bg-slate-900/70'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <h3 className="text-xs font-bold text-sky-300">
+                  3-Step Field Workflow
+                </h3>
+                <ol className="space-y-1.5 text-[11px] text-slate-300">
+                  <li>
+                    <span className="font-bold text-amber-400">1.</span> Upload CSV / Scan Point X
+                  </li>
+                  <li>
+                    <span className="font-bold text-amber-400">2.</span> Auto-Optimize One-Way Route
+                  </li>
+                  <li>
+                    <span className="font-bold text-amber-400">3.</span> Field Navigate &amp; Print A4 Sheet
+                  </li>
+                </ol>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleCsv}
+                    className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  >
+                    Download Sample CSV
+                  </button>
+                  {deferredPrompt && (
+                    <button
+                      type="button"
+                      onClick={handleInstallPwa}
+                      className="flex-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                    >
+                      Install App (PWA)
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Stop List */}
           <div className="space-y-2.5 pb-6">
             {stops.map((stop, idx) => (
@@ -1054,10 +1402,19 @@ export default function App() {
                 onMoveDown={() => handleMoveStop(idx, 1)}
                 onToggleComplete={handleToggleComplete}
                 onUpdateStop={handleUpdateStop}
+                onAddNearest4={
+                  activeTab === 'bulk' && bulkMode === 'manual'
+                    ? () => handleAddNearestFromStop(stop, 4)
+                    : null
+                }
                 darkMode={darkMode}
               />
             ))}
           </div>
+
+          <footer className="mt-auto pt-3 border-t border-slate-800/70 text-center text-[10px] text-slate-500">
+            Sky Walker Consortium &bull; Field Logistics Engine
+          </footer>
         </aside>
 
         {/* Right Canvas: Interactive Leaflet Map */}

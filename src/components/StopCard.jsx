@@ -9,6 +9,7 @@ export default function StopCard({
   onMoveDown,
   onToggleComplete,
   onUpdateStop,
+  onAddNearest4,
   darkMode,
 }) {
   const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}`;
@@ -113,6 +114,15 @@ export default function StopCard({
               : 'border-slate-200 bg-slate-50 text-slate-800 placeholder:text-slate-400'
           }`}
         />
+        {onAddNearest4 && (
+          <button
+            type="button"
+            onClick={onAddNearest4}
+            className="mt-1.5 w-full rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+          >
+            + Add Nearest 4
+          </button>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="font-mono text-[11px] text-slate-400">

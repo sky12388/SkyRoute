@@ -212,7 +212,12 @@ export default function App() {
 
   // Mode A: Quick Paste -> Plot & Optimize
   const handlePlotPaste = async () => {
-    const parsed = parseCoordinateLines(pasteText);
+    let sourceText = pasteText;
+    if (!sourceText.trim()) {
+      sourceText = SAMPLE_PASTE;
+      setPasteText(SAMPLE_PASTE);
+    }
+    const parsed = parseCoordinateLines(sourceText);
     if (!parsed.length) {
       setStatusMsg('No valid coordinates found. Try "3.14709888, 101.70561203".');
       return;
@@ -380,10 +385,15 @@ export default function App() {
   }, []);
 
   const handleInstallPwa = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      setDeferredPrompt(null);
+      return;
+    }
+    window.alert(
+      'To install SkyRoute KL:\n• Android Chrome: Tap ⋮ menu → "Install app" or "Add to Home screen"\n• iPhone Safari: Tap Share (↑) → "Add to Home Screen"'
+    );
   };
 
   const handleDownloadSampleCsv = () => {
@@ -394,6 +404,11 @@ export default function App() {
       'KL-003,3.151800,101.711400,Jalan Ampang,Pending',
       'KL-004,3.144500,101.703200,Jalan Bukit Bintang,Pending',
       'KL-005,3.142100,101.699800,Jalan Pudu,Pending',
+      'KL-006,3.157900,101.712300,Jalan Tun Razak,Pending',
+      'KL-007,3.160400,101.715100,Jalan Yap Kwan Seng,Pending',
+      'KL-008,3.163200,101.718500,Jalan Semarak,Pending',
+      'KL-009,3.155100,101.721200,Jalan Jelatek,Pending',
+      'KL-010,3.152600,101.724800,Jalan Ampang Hilir,Pending',
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1375,15 +1390,13 @@ export default function App() {
                   >
                     Download Sample CSV
                   </button>
-                  {deferredPrompt && (
-                    <button
-                      type="button"
-                      onClick={handleInstallPwa}
-                      className="flex-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
-                    >
-                      Install App (PWA)
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleInstallPwa}
+                    className="flex-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  >
+                    📲 Install Mobile App
+                  </button>
                 </div>
               </div>
             </div>

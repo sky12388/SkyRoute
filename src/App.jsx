@@ -449,47 +449,11 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile View Switcher (< 768px) */}
-      <div
-        className={`no-print md:hidden grid grid-cols-2 gap-1.5 border-b px-4 py-2 ${
-          darkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-100'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setMobileView('list')}
-          className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${
-            mobileView === 'list'
-              ? 'bg-amber-500 text-slate-950 shadow'
-              : darkMode
-              ? 'text-slate-300'
-              : 'text-slate-700'
-          }`}
-        >
-          List &amp; Zones ({stops.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileView('map')}
-          className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${
-            mobileView === 'map'
-              ? 'bg-amber-500 text-slate-950 shadow'
-              : darkMode
-              ? 'text-slate-300'
-              : 'text-slate-700'
-          }`}
-        >
-          Map View
-        </button>
-      </div>
-
       {/* Main Split-Pane Layout */}
-      <main className="mx-auto w-full max-w-[1600px] flex-1 grid grid-cols-1 md:grid-cols-[380px_1fr] lg:grid-cols-[420px_1fr] print-container">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 flex flex-col md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[420px_1fr] print-container">
         {/* Left Sidebar (Hidden on Print) */}
         <aside
-          className={`no-print ${
-            mobileView === 'list' ? 'flex' : 'hidden md:flex'
-          } flex-col border-b md:border-b-0 md:border-r p-4 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
+          className={`no-print order-2 md:order-1 flex flex-col w-full flex-1 overflow-y-auto border-t md:border-t-0 md:border-r p-4 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
             darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
           }`}
         >
@@ -932,9 +896,7 @@ export default function App() {
 
         {/* Right Canvas: Interactive Leaflet Map */}
         <section
-          className={`no-print relative ${
-            mobileView === 'map' ? 'h-[calc(100vh-110px)]' : 'hidden md:block'
-          } md:h-[calc(100vh-61px)]`}
+          className="no-print relative order-1 md:order-2 w-full h-[45vh] min-h-[280px] shrink-0 md:h-[calc(100vh-61px)]"
         >
           <MapCanvas
             stops={stops}

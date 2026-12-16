@@ -757,6 +757,20 @@ export default function App() {
 
             <button
               type="button"
+              onClick={handleClearDataset}
+              disabled={!stops.length && !allSites.length}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 ${
+                darkMode
+                  ? 'border-slate-700 bg-slate-900 text-rose-300 hover:bg-slate-800'
+                  : 'border-slate-300 bg-white text-rose-600 hover:bg-slate-100'
+              }`}
+              title="Reset / Clear Route"
+            >
+              Reset / Clear
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 window.dispatchEvent(new Event('skyroute:prepare-print'));
                 setTimeout(() => window.print(), 500);
@@ -775,7 +789,7 @@ export default function App() {
       <main className="w-full max-w-none flex-1 flex flex-col md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[460px_1fr] xl:grid-cols-[500px_1fr] print-container">
         {/* Left Sidebar (Hidden on Print) */}
         <aside
-          className={`no-print order-2 md:order-1 flex flex-col w-full flex-1 overflow-y-auto border-t md:border-t-0 md:border-r p-4 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
+          className={`no-print order-2 md:order-1 flex flex-col w-full flex-1 min-h-0 overflow-y-auto border-t md:border-t-0 md:border-r px-4 pt-4 pb-8 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
             darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
           }`}
         >

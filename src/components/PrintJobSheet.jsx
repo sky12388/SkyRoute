@@ -60,10 +60,22 @@ export default function PrintJobSheet({
             window.print();
             setTimeout(() => setPreparing(false), 300);
           };
+          const start = Date.now();
+          const checkTiles = () => {
+            if (printed) return;
+            const imgs = Array.from(mapContainerRef.current?.querySelectorAll('img') || []);
+            const allLoaded = imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+            if (allLoaded || Date.now() - start >= 2000) {
+              doPrint();
+            } else {
+              setTimeout(checkTiles, 80);
+            }
+          };
           if (tileLayerRef.current) {
-            tileLayerRef.current.once('load', doPrint);
+            tileLayerRef.current.once('load', () => setTimeout(checkTiles, 50));
           }
-          setTimeout(doPrint, 1200);
+          setTimeout(checkTiles, 150);
+          setTimeout(doPrint, 2000);
         }, 50);
       });
     };
@@ -147,7 +159,14 @@ export default function PrintJobSheet({
       {/* Dedicated Print-Only Map */}
       <div
         ref={mapContainerRef}
-        style={{ width: '720px', height: '340px', margin: '0 auto 12px auto', overflow: 'hidden' }}
+        style={{
+          width: '100%',
+          maxWidth: '720px',
+          height: '340px',
+          margin: '0 auto 12px auto',
+          overflow: 'hidden',
+          display: 'block',
+        }}
         className="border border-black"
       />
 
@@ -175,7 +194,9 @@ export default function PrintJobSheet({
                 {stop.roadName || '—'}
               </td>
               <td className="border border-black px-2 py-1.5">
-                {stop.description || '—'}
+                {stop.description && stop.description.trim().toLowerCase() !== 'sudah dibina'
+                  ? stop.description
+                  : '—'}
               </td>
               <td className="border border-black px-2 py-1.5 font-mono text-[10px]">
                 {stop.lat.toFixed(6)}, {stop.lng.toFixed(6)}

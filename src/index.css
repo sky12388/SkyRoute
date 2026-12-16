@@ -73,3 +73,11 @@ body {
     break-inside: avoid;
   }
 }
+
+@media print {
+  .print-only .leaflet-container {
+    width: 100% !important;
+    max-width: 720px !important;
+    height: 340px !important;
+  }
+}

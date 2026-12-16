@@ -105,7 +105,11 @@ export default function StopCard({
 
         <input
           type="text"
-          value={stop.description}
+          value={
+            stop.description && stop.description.trim().toLowerCase() !== 'sudah dibina'
+              ? stop.description
+              : ''
+          }
           placeholder="Add pole notes / fault description..."
           onChange={(e) => onUpdateStop(stop.id, { description: e.target.value })}
           className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400 ${

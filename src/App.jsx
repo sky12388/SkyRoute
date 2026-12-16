@@ -40,6 +40,8 @@ export default function App() {
   const [pasteText, setPasteText] = useState(SAMPLE_PASTE);
 
   const [stops, setStops] = useState([]);
+  const [pointXInput, setPointXInput] = useState('');
+  const [pointXCount, setPointXCount] = useState(5);
   const [allSites, setAllSites] = useState(() => {
     try {
       const saved = localStorage.getItem(DATASET_STORAGE_KEY);
@@ -357,6 +359,109 @@ export default function App() {
     await computeRoute(nextStops, false);
   };
 
+  const handleStartFromPointX = useCallback(
+    async (anchor, count = pointXCount) => {
+      if (!filteredSites.length) return;
+      const pointXStop = anchor.id
+        ? { ...anchor, isPointX: true }
+        : {
+            id: 'point-x',
+            siteId: anchor.label || 'Point X',
+            lat: anchor.lat,
+            lng: anchor.lng,
+            roadName: 'Starting Anchor (Point X)',
+            completed: false,
+            isPointX: true,
+          };
+
+      const nearest = filteredSites
+        .filter((s) => !s.completed && s.id !== pointXStop.id)
+        .map((s) => ({ site: s, dist: corridorDistanceKm(pointXStop, s) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, count)
+        .map((item) => item.site);
+
+      if (!nearest.length) {
+        setStatusMsg('No uncompleted poles available near Point X.');
+        return;
+      }
+
+      const dynamicStops = [pointXStop, ...nearest];
+      setStops(dynamicStops);
+      await computeRoute(dynamicStops, true);
+    },
+    [filteredSites, computeRoute, pointXCount]
+  );
+
+  const handleFillGps = () => {
+    if (!navigator.geolocation) {
+      setStatusMsg('Geolocation unavailable on this device.');
+      return;
+    }
+    setStatusMsg('Getting GPS location...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPointXInput(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`);
+        setStatusMsg('GPS coordinates filled.');
+      },
+      () => {
+        setStatusMsg('Unable to get GPS location.');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleSearchPointX = () => {
+    const [latStr, lngStr] = pointXInput.split(',').map((v) => v.trim());
+    const lat = parseFloat(latStr);
+    const lng = parseFloat(lngStr);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setStatusMsg('Enter valid Lat, Long (e.g. 3.1471, 101.7056)');
+      return;
+    }
+    handleStartFromPointX({ lat, lng, label: 'Point X' }, pointXCount);
+  };
+
+  const handleStartFromGps = () => {
+    if (!navigator.geolocation) {
+      const raw = window.prompt('Geolocation unavailable. Enter Point X (lat, lng):');
+      if (!raw) return;
+      const [latStr, lngStr] = raw.split(',').map((v) => v.trim());
+      const lat = parseFloat(latStr);
+      const lng = parseFloat(lngStr);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        setStatusMsg('Invalid coordinates. Use format: 3.1390, 101.6869');
+        return;
+      }
+      handleStartFromPointX({ lat, lng, label: 'Point X' });
+      return;
+    }
+
+    setStatusMsg('Getting GPS location for Point X...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        handleStartFromPointX({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          label: 'My GPS (Point X)',
+        });
+      },
+      () => {
+        const raw = window.prompt('GPS blocked/unavailable. Paste Point X (lat, lng):');
+        if (!raw) return;
+        const [latStr, lngStr] = raw.split(',').map((v) => v.trim());
+        const lat = parseFloat(latStr);
+        const lng = parseFloat(lngStr);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          setStatusMsg('Invalid coordinates. Use format: 3.1390, 101.6869');
+          return;
+        }
+        handleStartFromPointX({ lat, lng, label: 'Point X' });
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
   const batchTitle =
     activeTab === 'bulk' && bulkMode === 'zones' && zones[activeZoneIdx]
       ? zones[activeZoneIdx].zoneName
@@ -584,6 +689,57 @@ export default function App() {
                 </button>
               </div>
 
+              {/* Scan Nearby from Point X */}
+              {allSites.length > 0 && (
+                <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-sky-300">
+                      Scan Nearby from Point X
+                    </span>
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-900/70 p-0.5 text-[10px] font-semibold">
+                      {[5, 10].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setPointXCount(cnt)}
+                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                            pointXCount === cnt
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {cnt} Sites
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={pointXInput}
+                      onChange={(e) => setPointXInput(e.target.value)}
+                      placeholder="Enter Point X Lat, Long (e.g. 3.1471, 101.7056)"
+                      className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleFillGps}
+                      className="shrink-0 rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                    >
+                      📍 My GPS
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSearchPointX}
+                    disabled={loadingRoute}
+                    className="w-full rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-40"
+                  >
+                    Search &amp; Generate Route
+                  </button>
+                </div>
+              )}
+
               {/* Offline Saved Dataset Status Bar */}
               {allSites.length > 0 && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px]">
@@ -788,25 +944,35 @@ export default function App() {
                 <p className="text-[11px] text-slate-400 truncate">{statusMsg}</p>
               )}
 
-              {/* Pull Next Nearest Poles */}
+              {/* Point X & Pull Next Nearest Poles */}
               {allSites.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-col gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handlePullNearestPoles(2)}
+                    onClick={handleStartFromGps}
                     disabled={loadingRoute}
-                    className="flex-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                    className="w-full rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/30 cursor-pointer disabled:opacity-40"
                   >
-                    + Pull Next 2 Nearest Poles
+                    Start From My GPS (Point X)
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePullNearestPoles(1)}
-                    disabled={loadingRoute}
-                    className="rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
-                  >
-                    +1
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handlePullNearestPoles(2)}
+                      disabled={loadingRoute}
+                      className="flex-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                    >
+                      + Pull Next 2 Nearest Poles
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePullNearestPoles(1)}
+                      disabled={loadingRoute}
+                      className="rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                    >
+                      +1
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -910,6 +1076,7 @@ export default function App() {
             bulkMode={activeTab === 'bulk' ? bulkMode : 'none'}
             selectedIds={selectedIds}
             onToggleSelectSite={handleToggleSelectSite}
+            onStartFromHere={handleStartFromPointX}
             routeCoordinates={routeCoordinates}
             darkMode={darkMode}
           />

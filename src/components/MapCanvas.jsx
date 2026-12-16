@@ -12,6 +12,7 @@ export default function MapCanvas({
   bulkMode,
   selectedIds,
   onToggleSelectSite,
+  onStartFromHere,
   routeCoordinates,
   darkMode,
 }) {
@@ -132,8 +133,20 @@ export default function MapCanvas({
               <strong>${site.siteId}</strong><br/>
               ${site.roadName || 'Road lookup pending'}<br/>
               <span style="color:#475569;">${site.lat.toFixed(6)}, ${site.lng.toFixed(6)}</span>
+              ${onStartFromHere ? `<br/><button type="button" data-start-here="${site.id}" style="margin-top:6px;padding:4px 8px;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;font-size:11px;border:none;cursor:pointer;width:100%;">Start From Here</button>` : ''}
             </div>`
           );
+          if (onStartFromHere) {
+            marker.on('popupopen', (e) => {
+              const btn = e.popup.getElement()?.querySelector(`[data-start-here="${site.id}"]`);
+              if (btn) {
+                btn.onclick = () => {
+                  marker.closePopup();
+                  onStartFromHere(site);
+                };
+              }
+            });
+          }
           marker.addTo(markers);
           boundsPoints.push([site.lat, site.lng]);
         });
@@ -164,8 +177,8 @@ export default function MapCanvas({
     // Draw numbered pins for active route stops (Single Zone / Quick Paste / Manual Pick)
     if (bulkMode !== 'all') {
       stops.forEach((stop, idx) => {
-        const num = idx + 1;
-        const bg = stop.completed ? '#10b981' : activeZoneColor;
+        const num = stop.isPointX ? 'X' : idx + 1;
+        const bg = stop.isPointX ? '#0284c7' : stop.completed ? '#10b981' : activeZoneColor;
         const icon = L.divIcon({
           className: 'skyroute-pin',
           html: `<div style="background:${bg};color:#ffffff;font-weight:800;font-size:12px;width:28px;height:28px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.45);">${num}</div>`,
@@ -179,8 +192,20 @@ export default function MapCanvas({
             <strong>#${num} ${stop.siteId}</strong><br/>
             ${stop.roadName || 'Road lookup pending'}<br/>
             <span style="color:#475569;">${stop.lat.toFixed(6)}, ${stop.lng.toFixed(6)}</span>
+            ${onStartFromHere ? `<br/><button type="button" data-start-here="${stop.id}" style="margin-top:6px;padding:4px 8px;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;font-size:11px;border:none;cursor:pointer;width:100%;">Start From Here</button>` : ''}
           </div>`
         );
+        if (onStartFromHere) {
+          marker.on('popupopen', (e) => {
+            const btn = e.popup.getElement()?.querySelector(`[data-start-here="${stop.id}"]`);
+            if (btn) {
+              btn.onclick = () => {
+                marker.closePopup();
+                onStartFromHere(stop);
+              };
+            }
+          });
+        }
         marker.addTo(markers);
         boundsPoints.push([stop.lat, stop.lng]);
       });
@@ -199,7 +224,7 @@ export default function MapCanvas({
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
     }
-  }, [stops, allSites, zones, activeZoneColor, bulkMode, selectedIds, routeCoordinates, onToggleSelectSite]);
+  }, [stops, allSites, zones, activeZoneColor, bulkMode, selectedIds, routeCoordinates, onToggleSelectSite, onStartFromHere]);
 
   return (
     <div className="relative h-full w-full min-h-[380px] print-map-box">

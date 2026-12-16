@@ -1,0 +1,17 @@
+{
+  "name": "SkyRoute KL — Streetlight Route Planner",
+  "short_name": "SkyRoute KL",
+  "description": "Night-shift streetlight maintenance route planner with OSRM routing, Excel/CSV import, and A4 PDF job sheets.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,972 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardPaste,
+  Download,
+  FileSpreadsheet,
+  Moon,
+  Printer,
+  Route,
+  Sparkles,
+  Sun,
+  Upload,
+} from 'lucide-react';
+import MapCanvas from './components/MapCanvas';
+import StopCard from './components/StopCard';
+import PrintJobSheet from './components/PrintJobSheet';
+import {
+  autoSplitIntoZones,
+  corridorDistanceKm,
+  getZoneColor,
+  haversineKm,
+  parseCoordinateLines,
+} from './utils/coordinates';
+import { exportStopsToExcel, parseSpreadsheetFile, parseSpreadsheetFromUrl } from './utils/excel';
+import { buildFallbackLegs, fetchOsrmRoute, optimizeOsrmTrip, reverseGeocode } from './utils/routing';
+
+const COMPLETED_STORAGE_KEY = 'skyroute_kl_completed_v1';
+const DATASET_STORAGE_KEY = 'skyroute_kl_dataset_v1';
+
+const SAMPLE_PASTE = `3.14709888, 101.70561203 | POLE-BB-01 | Lampu malap
+3.14891200, 101.71124500 | POLE-BB-02 | Tidak menyala
+3.15145000, 101.71482000 | POLE-KLCC-03 | Wayar terdedah
+3.14420000, 101.70850000 | POLE-PR-04 | Timer rosak`;
+
+export default function App() {
+  const [darkMode, setDarkMode] = useState(true);
+  const [activeTab, setActiveTab] = useState('paste'); // 'paste' | 'bulk'
+  const [pasteText, setPasteText] = useState(SAMPLE_PASTE);
+
+  const [stops, setStops] = useState([]);
+  const [allSites, setAllSites] = useState(() => {
+    try {
+      const saved = localStorage.getItem(DATASET_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [csvUrl, setCsvUrl] = useState('');
+  const [mobileView, setMobileView] = useState('list'); // 'list' | 'map'
+  const [bulkMode, setBulkMode] = useState('zones'); // 'all' | 'zones' | 'manual'
+  const [polesPerNight, setPolesPerNight] = useState(5);
+  const [excludeBelumDibina, setExcludeBelumDibina] = useState(true);
+  const [activeZoneIdx, setActiveZoneIdx] = useState(0);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+
+  const [routeCoordinates, setRouteCoordinates] = useState([]);
+  const [distanceKm, setDistanceKm] = useState(0);
+  const [durationMin, setDurationMin] = useState(0);
+  const [legs, setLegs] = useState([]);
+  const [freeLimitKm, setFreeLimitKm] = useState(9.5);
+  const [extraRateRm, setExtraRateRm] = useState(4.0);
+  const [loadingRoute, setLoadingRoute] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+
+  const fileInputRef = useRef(null);
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+  }, [darkMode]);
+
+  // Persist allSites to localStorage for offline PWA usage
+  useEffect(() => {
+    try {
+      if (allSites.length > 0) {
+        localStorage.setItem(DATASET_STORAGE_KEY, JSON.stringify(allSites));
+      } else {
+        localStorage.removeItem(DATASET_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [allSites]);
+
+  // Filter out 'Belum Dibina' poles if enabled
+  const filteredSites = useMemo(() => {
+    if (!excludeBelumDibina) return allSites;
+    return allSites.filter((s) => {
+      const text = `${s.status || ''} ${s.description || ''} ${s.zone || ''} ${s.siteId || ''}`.toLowerCase();
+      return !text.includes('belum dibina');
+    });
+  }, [allSites, excludeBelumDibina]);
+
+  const completedCount = useMemo(
+    () => filteredSites.filter((s) => s.completed).length,
+    [filteredSites]
+  );
+
+  // Compute zones from uncompleted filteredSites
+  const zones = useMemo(() => {
+    const pendingSites = filteredSites.filter((s) => !s.completed);
+    return autoSplitIntoZones(pendingSites, polesPerNight);
+  }, [filteredSites, polesPerNight]);
+
+  // Helper to apply saved completed state from localStorage
+  const applySavedCompleted = useCallback((list) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COMPLETED_STORAGE_KEY) || '{}');
+      return list.map((s) => ({
+        ...s,
+        completed: Boolean(saved[s.id] ?? s.completed),
+      }));
+    } catch {
+      return list;
+    }
+  }, []);
+
+  // Automatically reverse-geocode stops missing roadName (throttled)
+  useEffect(() => {
+    let cancelled = false;
+    const missing = stops.filter((s) => !s.roadName);
+    if (!missing.length) return;
+
+    (async () => {
+      for (const stop of missing) {
+        if (cancelled) break;
+        try {
+          const road = await reverseGeocode(stop.lat, stop.lng);
+          if (cancelled) break;
+          setStops((prev) =>
+            prev.map((p) => (p.id === stop.id ? { ...p, roadName: road } : p))
+          );
+          // Polite delay for Nominatim public API
+          await new Promise((r) => setTimeout(r, 350));
+        } catch {
+          // Ignore individual lookup failures
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stops]);
+
+  const spanKm = useMemo(() => {
+    if (stops.length < 2) return 0;
+    return Number(haversineKm(stops[0], stops[stops.length - 1]).toFixed(2));
+  }, [stops]);
+
+  const excessKm = useMemo(() => {
+    return Math.max(0, Number((distanceKm - freeLimitKm).toFixed(2)));
+  }, [distanceKm, freeLimitKm]);
+
+  const extraChargeRm = useMemo(() => {
+    return Number((excessKm * extraRateRm).toFixed(2));
+  }, [excessKm, extraRateRm]);
+
+  const computeRoute = useCallback(async (targetStops, optimize = false) => {
+    if (!targetStops || targetStops.length < 2) {
+      setRouteCoordinates([]);
+      setDistanceKm(0);
+      setDurationMin(0);
+      setLegs([]);
+      return;
+    }
+    setLoadingRoute(true);
+    setStatusMsg(optimize ? 'Optimizing shortest driving order (OSRM)...' : 'Fetching road route...');
+    try {
+      if (optimize) {
+        const res = await optimizeOsrmTrip(targetStops);
+        setStops(res.orderedStops);
+        setRouteCoordinates(res.coordinates);
+        setDistanceKm(res.distanceKm);
+        setDurationMin(res.durationMin);
+        setLegs(res.legs || []);
+        setStatusMsg(`Optimized ${res.orderedStops.length} stops (${res.distanceKm} km, ~${res.durationMin} min)`);
+      } else {
+        const res = await fetchOsrmRoute(targetStops);
+        setRouteCoordinates(res.coordinates);
+        setDistanceKm(res.distanceKm);
+        setDurationMin(res.durationMin);
+        setLegs(res.legs || []);
+        setStatusMsg(`Route ready: ${res.distanceKm} km (~${res.durationMin} min)`);
+      }
+    } catch (err) {
+      const fallback = buildFallbackLegs(targetStops);
+      const totalFallbackKm = Number(
+        fallback.reduce((sum, l) => sum + l.distanceKm, 0).toFixed(2)
+      );
+      const totalFallbackMin = fallback.reduce((sum, l) => sum + l.durationMin, 0);
+      setLegs(fallback);
+      setDistanceKm(totalFallbackKm);
+      setDurationMin(totalFallbackMin);
+      setStatusMsg(`Offline fallback (${totalFallbackKm} km): ${err.message}`);
+    } finally {
+      setLoadingRoute(false);
+    }
+  }, []);
+
+  // Mode A: Quick Paste -> Plot & Optimize
+  const handlePlotPaste = async () => {
+    const parsed = parseCoordinateLines(pasteText);
+    if (!parsed.length) {
+      setStatusMsg('No valid coordinates found. Try "3.14709888, 101.70561203".');
+      return;
+    }
+    const withSaved = applySavedCompleted(parsed);
+    setAllSites([]);
+    setStops(withSaved);
+    await computeRoute(withSaved, true);
+  };
+
+  // Mode B: Bulk Excel / CSV Import
+  const handleFileUpload = async (file) => {
+    if (!file) return;
+    setStatusMsg(`Importing ${file.name}...`);
+    try {
+      const imported = await parseSpreadsheetFile(file);
+      const withSaved = applySavedCompleted(imported);
+      setAllSites(withSaved);
+      setActiveZoneIdx(0);
+      setBulkMode('zones');
+      const initialZones = autoSplitIntoZones(withSaved, polesPerNight);
+      if (initialZones.length > 0) {
+        const firstZoneStops = initialZones[0].sites;
+        setStops(firstZoneStops);
+        await computeRoute(firstZoneStops, true);
+      }
+      setStatusMsg(`Imported ${withSaved.length} sites from ${file.name}`);
+    } catch (err) {
+      setStatusMsg(`Import error: ${err.message}`);
+    }
+  };
+
+  const handleLoadUrl = async () => {
+    if (!csvUrl.trim()) return;
+    setStatusMsg('Loading CSV from URL...');
+    try {
+      const imported = await parseSpreadsheetFromUrl(csvUrl);
+      const withSaved = applySavedCompleted(imported);
+      setAllSites(withSaved);
+      setActiveTab('bulk');
+      setActiveZoneIdx(0);
+      setBulkMode('zones');
+      const initialZones = autoSplitIntoZones(withSaved.filter((s) => !s.completed), polesPerNight);
+      if (initialZones.length > 0) {
+        setStops(initialZones[0].sites);
+        await computeRoute(initialZones[0].sites, true);
+      }
+      setStatusMsg(`Loaded ${withSaved.length} sites from URL`);
+    } catch (err) {
+      setStatusMsg(`URL import error: ${err.message}`);
+    }
+  };
+
+  const handleClearDataset = () => {
+    setAllSites([]);
+    setStops([]);
+    setRouteCoordinates([]);
+    setLegs([]);
+    setDistanceKm(0);
+    setDurationMin(0);
+    localStorage.removeItem(DATASET_STORAGE_KEY);
+    setStatusMsg('Cleared offline dataset.');
+  };
+
+  // Switch active zone in bulk mode
+  const handleSelectZone = async (idx) => {
+    if (!zones[idx]) return;
+    setActiveZoneIdx(idx);
+    const zoneStops = zones[idx].sites;
+    setStops(zoneStops);
+    await computeRoute(zoneStops, true);
+  };
+
+  // Toggle site selection in Manual Pick mode
+  const handleToggleSelectSite = useCallback(
+    (siteId) => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(siteId)) next.delete(siteId);
+        else next.add(siteId);
+        const picked = allSites.filter((s) => next.has(s.id));
+        setStops(picked);
+        return next;
+      });
+    },
+    [allSites]
+  );
+
+  const handleToggleComplete = (stopId) => {
+    let nextCompleted = false;
+    setStops((prev) =>
+      prev.map((s) => {
+        if (s.id === stopId) {
+          nextCompleted = !s.completed;
+          return { ...s, completed: nextCompleted };
+        }
+        return s;
+      })
+    );
+    setAllSites((prev) =>
+      prev.map((s) => (s.id === stopId ? { ...s, completed: nextCompleted } : s))
+    );
+    try {
+      const saved = JSON.parse(localStorage.getItem(COMPLETED_STORAGE_KEY) || '{}');
+      saved[stopId] = nextCompleted;
+      localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify(saved));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleUpdateStop = (stopId, patch) => {
+    setStops((prev) => prev.map((s) => (s.id === stopId ? { ...s, ...patch } : s)));
+  };
+
+  const handleMoveStop = async (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= stops.length) return;
+    const next = [...stops];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    setStops(next);
+    await computeRoute(next, false);
+  };
+
+  const handleReverseOrder = async () => {
+    if (stops.length < 2) return;
+    const reversed = [...stops].reverse();
+    setStops(reversed);
+    await computeRoute(reversed, false);
+  };
+
+  const handlePullNearestPoles = async (count) => {
+    if (!stops.length || !filteredSites.length) return;
+    const lastStop = stops[stops.length - 1];
+    const activeIds = new Set(stops.map((s) => s.id));
+    const candidates = filteredSites
+      .filter((s) => !s.completed && !activeIds.has(s.id))
+      .map((s) => ({ site: s, dist: corridorDistanceKm(lastStop, s) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, count)
+      .map((item) => item.site);
+
+    if (!candidates.length) {
+      setStatusMsg('No more uncompleted poles available to pull.');
+      return;
+    }
+
+    const nextStops = [...stops, ...candidates];
+    setStops(nextStops);
+    await computeRoute(nextStops, false);
+  };
+
+  const batchTitle =
+    activeTab === 'bulk' && bulkMode === 'zones' && zones[activeZoneIdx]
+      ? zones[activeZoneIdx].zoneName
+      : activeTab === 'bulk' && bulkMode === 'manual'
+      ? `Manual Pick (${stops.length} Stops)`
+      : 'Quick Paste Route';
+
+  return (
+    <div
+      className={`min-h-screen flex flex-col ${
+        darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
+      } print:bg-white print:text-black`}
+    >
+      {/* Top Header */}
+      <header
+        className={`no-print sticky top-0 z-30 border-b px-4 py-3 backdrop-blur ${
+          darkMode
+            ? 'border-slate-800 bg-slate-950/90'
+            : 'border-slate-200 bg-white/90'
+        }`}
+      >
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black shadow">
+              SR
+            </div>
+            <div>
+              <h1 className="text-sm sm:text-base font-bold tracking-tight">
+                SkyRoute KL — Streetlight Route Planner
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                Night Shift Maintenance &amp; OSRM Road Routing
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                darkMode
+                  ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+              title="Toggle Dark / Light Mode"
+            >
+              {darkMode ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                exportStopsToExcel(stops, batchTitle, {
+                  distanceKm,
+                  durationMin,
+                  spanKm,
+                  freeLimitKm,
+                  excessKm,
+                  extraRateRm,
+                  extraChargeRm,
+                  legs,
+                })
+              }
+              disabled={!stops.length}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 ${
+                darkMode
+                  ? 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+              }`}
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              Export Excel
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new Event('skyroute:prepare-print'));
+                setTimeout(() => window.print(), 400);
+              }}
+              disabled={!stops.length}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-400 cursor-pointer disabled:opacity-40"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print / Export PDF (A4)
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile View Switcher (< 768px) */}
+      <div
+        className={`no-print md:hidden grid grid-cols-2 gap-1.5 border-b px-4 py-2 ${
+          darkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-100'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setMobileView('list')}
+          className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${
+            mobileView === 'list'
+              ? 'bg-amber-500 text-slate-950 shadow'
+              : darkMode
+              ? 'text-slate-300'
+              : 'text-slate-700'
+          }`}
+        >
+          List &amp; Zones ({stops.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileView('map')}
+          className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${
+            mobileView === 'map'
+              ? 'bg-amber-500 text-slate-950 shadow'
+              : darkMode
+              ? 'text-slate-300'
+              : 'text-slate-700'
+          }`}
+        >
+          Map View
+        </button>
+      </div>
+
+      {/* Main Split-Pane Layout */}
+      <main className="mx-auto w-full max-w-[1600px] flex-1 grid grid-cols-1 md:grid-cols-[380px_1fr] lg:grid-cols-[420px_1fr] print-container">
+        {/* Left Sidebar (Hidden on Print) */}
+        <aside
+          className={`no-print ${
+            mobileView === 'list' ? 'flex' : 'hidden md:flex'
+          } flex-col border-b md:border-b-0 md:border-r p-4 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
+            darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
+          {/* Mode Tabs */}
+          <div
+            className={`grid grid-cols-2 rounded-xl p-1 ${
+              darkMode ? 'bg-slate-900' : 'bg-slate-200'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab('paste')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold cursor-pointer transition ${
+                activeTab === 'paste'
+                  ? 'bg-amber-500 text-slate-950 shadow'
+                  : darkMode
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-700 hover:text-black'
+              }`}
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              Quick Paste
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('bulk')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold cursor-pointer transition ${
+                activeTab === 'bulk'
+                  ? 'bg-amber-500 text-slate-950 shadow'
+                  : darkMode
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-700 hover:text-black'
+              }`}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Bulk Excel / CSV
+            </button>
+          </div>
+
+          {/* Mode A: Quick Paste */}
+          {activeTab === 'paste' && (
+            <div className="space-y-2.5">
+              <label className="block text-xs font-semibold text-slate-400">
+                Paste 1–20 lines of Lat, Long (Ctrl+V supported)
+              </label>
+              <textarea
+                rows={5}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder="3.14709888, 101.70561203&#10;3.14891200N 101.71124500E | POLE-02"
+                className={`w-full rounded-xl border p-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                  darkMode
+                    ? 'border-slate-800 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                    : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={handlePlotPaste}
+                disabled={loadingRoute}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-400 cursor-pointer disabled:opacity-50"
+              >
+                <Route className="h-4 w-4" />
+                {loadingRoute ? 'Routing...' : 'Plot & Optimize Route'}
+              </button>
+            </div>
+          )}
+
+          {/* Mode B: Bulk Excel / CSV */}
+          {activeTab === 'bulk' && (
+            <div className="space-y-3">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) handleFileUpload(file);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center cursor-pointer transition ${
+                  isDragging
+                    ? 'border-amber-400 bg-amber-500/10'
+                    : darkMode
+                    ? 'border-slate-700 bg-slate-900/60 hover:border-slate-500'
+                    : 'border-slate-300 bg-white hover:border-slate-400'
+                }`}
+              >
+                <Upload className="h-6 w-6 text-amber-400 mb-1.5" />
+                <p className="text-xs font-bold">
+                  Upload CSV / Excel (Phone / Google Drive)
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Tap to browse or drag &amp; drop (.xlsx, .xls, .csv)
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*"
+                  className="hidden"
+                  onChange={(e) => handleFileUpload(e.target.files?.[0])}
+                />
+              </div>
+
+              {/* Google Sheets / CSV URL Import */}
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={csvUrl}
+                  onChange={(e) => setCsvUrl(e.target.value)}
+                  placeholder="Import from Google Sheets / CSV URL..."
+                  className={`flex-1 rounded-lg border px-2.5 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
+                    darkMode
+                      ? 'border-slate-800 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                      : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={handleLoadUrl}
+                  className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer"
+                >
+                  Load URL
+                </button>
+              </div>
+
+              {/* Offline Saved Dataset Status Bar */}
+              {allSites.length > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px]">
+                  <span className="font-semibold text-emerald-300">
+                    Saved Offline: {filteredSites.length} Poles ({zones.length} Zones)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearDataset}
+                    className="rounded bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-200 hover:bg-rose-600 cursor-pointer"
+                  >
+                    Replace / Clear Data
+                  </button>
+                </div>
+              )}
+
+              {allSites.length > 0 && (
+                <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'all', label: 'All Zones' },
+                      { id: 'zones', label: 'Single Zone' },
+                      { id: 'manual', label: 'Manual Pick' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setBulkMode(m.id);
+                          if (m.id === 'zones' && zones[activeZoneIdx]) {
+                            setStops(zones[activeZoneIdx].sites);
+                            computeRoute(zones[activeZoneIdx].sites, true);
+                          } else if (m.id === 'manual') {
+                            const picked = filteredSites.filter((s) => selectedIds.has(s.id));
+                            setStops(picked);
+                          } else if (m.id === 'all') {
+                            setStops([]);
+                          }
+                        }}
+                        className={`rounded-lg py-1.5 text-[11px] font-semibold cursor-pointer ${
+                          bulkMode === m.id
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Exclude 'Belum Dibina' filter & Completed Counter */}
+                  <div className="space-y-1 pt-1">
+                    <label className="flex items-center justify-between gap-2 text-xs cursor-pointer">
+                      <span className="text-slate-300">
+                        Exclude &apos;Belum Dibina&apos; poles ({filteredSites.length}/{allSites.length})
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={excludeBelumDibina}
+                        onChange={(e) => {
+                          setExcludeBelumDibina(e.target.checked);
+                          setActiveZoneIdx(0);
+                        }}
+                        className="h-4 w-4 accent-amber-500 rounded cursor-pointer"
+                      />
+                    </label>
+                    <div className="text-[11px] font-medium text-emerald-400">
+                      Completed: {completedCount} / {filteredSites.length} Poles
+                    </div>
+                  </div>
+
+                  {/* Zone Size Selector: 5, 10, or custom */}
+                  {(bulkMode === 'zones' || bulkMode === 'all') && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-1.5 text-xs">
+                        <span className="text-slate-400">Poles/Night:</span>
+                        <div className="flex items-center gap-1">
+                          {[5, 10].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => {
+                                setPolesPerNight(n);
+                                setActiveZoneIdx(0);
+                              }}
+                              className={`rounded px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+                                polesPerNight === n
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                              }`}
+                            >
+                              {n} Poles
+                            </button>
+                          ))}
+                          <input
+                            type="number"
+                            min={1}
+                            max={25}
+                            value={polesPerNight}
+                            onChange={(e) => {
+                              setPolesPerNight(Number(e.target.value) || 5);
+                              setActiveZoneIdx(0);
+                            }}
+                            className="w-12 rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-center text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {bulkMode === 'zones' && zones.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectZone(Math.max(0, activeZoneIdx - 1))}
+                            disabled={activeZoneIdx === 0}
+                            className="rounded-lg bg-slate-800 p-1.5 text-slate-200 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                          <select
+                            value={activeZoneIdx}
+                            onChange={(e) => handleSelectZone(Number(e.target.value))}
+                            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium"
+                          >
+                            {zones.map((z, idx) => (
+                              <option key={z.zoneNumber} value={idx}>
+                                {z.zoneName} ({z.sites.length} poles)
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectZone(Math.min(zones.length - 1, activeZoneIdx + 1))
+                            }
+                            disabled={activeZoneIdx >= zones.length - 1}
+                            className="rounded-lg bg-slate-800 p-1.5 text-slate-200 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {bulkMode === 'manual' && (
+                    <div className="flex items-center justify-between text-xs text-sky-300">
+                      <span>Click pins on map to pick ({stops.length} selected)</span>
+                      {stops.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => computeRoute(stops, false)}
+                          className="rounded bg-sky-500 px-2 py-1 font-semibold text-slate-950 cursor-pointer"
+                        >
+                          Route Picked
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Route Summary & Optimize TSP */}
+          {stops.length > 0 && (
+            <div
+              className={`rounded-xl border p-3 space-y-2 ${
+                darkMode ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-white'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold">
+                  {stops.length} Stops &bull; {distanceKm} km &bull; ~{durationMin} min
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleReverseOrder}
+                    disabled={loadingRoute || stops.length < 2}
+                    title="Reverse stop order"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 ${
+                      darkMode
+                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        : 'border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-200'
+                    }`}
+                  >
+                    <ArrowUpDown className="h-3 w-3" />
+                    Reverse
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => computeRoute(stops, true)}
+                    disabled={loadingRoute || stops.length < 2}
+                    className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Optimize (TSP)
+                  </button>
+                </div>
+              </div>
+              {statusMsg && (
+                <p className="text-[11px] text-slate-400 truncate">{statusMsg}</p>
+              )}
+
+              {/* Pull Next Nearest Poles */}
+              {allSites.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handlePullNearestPoles(2)}
+                    disabled={loadingRoute}
+                    className="flex-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                  >
+                    + Pull Next 2 Nearest Poles
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePullNearestPoles(1)}
+                    disabled={loadingRoute}
+                    className="rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                  >
+                    +1
+                  </button>
+                </div>
+              )}
+
+              {/* Skylift Distance Limit & Extra Charge Badge */}
+              <div
+                className={`rounded-lg px-2.5 py-2 text-xs font-semibold ${
+                  excessKm > 0
+                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                }`}
+              >
+                {excessKm > 0
+                  ? `Exceeds ${freeLimitKm.toFixed(1)} km by ${excessKm.toFixed(2)} km — Est. +RM ${extraChargeRm.toFixed(2)}`
+                  : `Within ${freeLimitKm.toFixed(1)} km Free Limit — RM 0.00 Extra`}
+              </div>
+
+              {/* Adjustable Limit & Rate */}
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <label className="flex items-center justify-between gap-1 text-slate-400">
+                  <span>Free Limit (km):</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={freeLimitKm}
+                    onChange={(e) => setFreeLimitKm(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-14 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center text-slate-100"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-1 text-slate-400">
+                  <span>Rate (RM/km):</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={extraRateRm}
+                    onChange={(e) => setExtraRateRm(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-14 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center text-slate-100"
+                  />
+                </label>
+              </div>
+
+              {/* Leg-by-Leg Segment Breakdown */}
+              {legs.length > 0 && (
+                <div className="pt-1.5 border-t border-slate-800 space-y-1 text-[11px]">
+                  <div className="font-semibold text-slate-300">Route Distance Summary</div>
+                  {legs.map((leg) => (
+                    <div
+                      key={`${leg.from}-${leg.to}`}
+                      className="flex items-center justify-between text-slate-400"
+                    >
+                      <span>
+                        Route {leg.from} &rarr; {leg.to}:
+                      </span>
+                      <span className="font-mono text-slate-200">
+                        {leg.distanceKm.toFixed(2)} km (~{leg.durationMin} min)
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-slate-400">
+                    <span>Point A &rarr; Point B Span:</span>
+                    <span className="font-mono text-sky-400">{spanKm.toFixed(2)} km</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Stop List */}
+          <div className="space-y-2.5 pb-6">
+            {stops.map((stop, idx) => (
+              <StopCard
+                key={stop.id}
+                stop={stop}
+                index={idx}
+                isFirst={idx === 0}
+                isLast={idx === stops.length - 1}
+                onMoveUp={() => handleMoveStop(idx, -1)}
+                onMoveDown={() => handleMoveStop(idx, 1)}
+                onToggleComplete={handleToggleComplete}
+                onUpdateStop={handleUpdateStop}
+                darkMode={darkMode}
+              />
+            ))}
+          </div>
+        </aside>
+
+        {/* Right Canvas: Interactive Leaflet Map */}
+        <section
+          className={`relative ${
+            mobileView === 'map' ? 'h-[calc(100vh-110px)]' : 'hidden md:block'
+          } md:h-[calc(100vh-61px)] print:block print:h-auto`}
+        >
+          <MapCanvas
+            stops={stops}
+            allSites={filteredSites}
+            zones={zones}
+            activeZoneColor={
+              activeTab === 'bulk' && bulkMode === 'zones' && zones[activeZoneIdx]
+                ? getZoneColor(zones[activeZoneIdx].zoneNumber)
+                : '#f59e0b'
+            }
+            bulkMode={activeTab === 'bulk' ? bulkMode : 'none'}
+            selectedIds={selectedIds}
+            onToggleSelectSite={handleToggleSelectSite}
+            routeCoordinates={routeCoordinates}
+            darkMode={darkMode}
+          />
+        </section>
+
+        {/* A4 Print-Only Work Order Table */}
+        <PrintJobSheet
+          stops={stops}
+          batchTitle={batchTitle}
+          distanceKm={distanceKm}
+          durationMin={durationMin}
+          legs={legs}
+          spanKm={spanKm}
+          freeLimitKm={freeLimitKm}
+          extraRateRm={extraRateRm}
+          excessKm={excessKm}
+          extraChargeRm={extraChargeRm}
+        />
+      </main>
+    </div>
+  );
+}

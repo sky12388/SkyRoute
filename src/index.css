@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@page {
+  size: A4 portrait;
+  margin: 8mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-container {
+    width: 100% !important;
+    max-width: 194mm !important;
+    margin: 0 auto !important;
+    left: 0 !important;
+    position: static !important;
+    display: block !important;
+  }
+
+  .print-map-box {
+    width: 100% !important;
+    height: 95mm !important;
+    margin: 0 auto 10px auto !important;
+  }
+
+  .leaflet-control-container {
+    display: none !important;
+  }
+
+  .leaflet-container {
+    background: #ffffff !important;
+    border: 1px solid #000000 !important;
+  }
+}

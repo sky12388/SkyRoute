@@ -804,7 +804,6 @@ export default function App() {
               type="button"
               onClick={() => {
                 window.dispatchEvent(new Event('skyroute:prepare-print'));
-                setTimeout(() => window.print(), 500);
               }}
               disabled={!stops.length}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-400 cursor-pointer disabled:opacity-40"

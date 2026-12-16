@@ -65,3 +65,11 @@ html,
 body {
   overflow-x: hidden;
 }
+
+@media print {
+  .print-only,
+  .print-container {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

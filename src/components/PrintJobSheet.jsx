@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 
 export default function PrintJobSheet({
@@ -16,7 +16,9 @@ export default function PrintJobSheet({
 }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const [preparing, setPreparing] = useState(false);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -29,24 +31,41 @@ export default function PrintJobSheet({
       preferCanvas: false,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       crossOrigin: 'anonymous',
     }).addTo(map);
+    tileLayerRef.current = tileLayer;
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
     layerGroupRef.current = group;
 
     const handlePreparePrint = () => {
-      map.invalidateSize({ pan: false });
-      const pts = [];
-      group.eachLayer((layer) => {
-        if (layer.getLatLng) pts.push(layer.getLatLng());
+      setPreparing(true);
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          map.invalidateSize(true);
+          const pts = [];
+          group.eachLayer((layer) => {
+            if (layer.getLatLng) pts.push(layer.getLatLng());
+          });
+          if (pts.length > 0) {
+            map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
+          }
+          let printed = false;
+          const doPrint = () => {
+            if (printed) return;
+            printed = true;
+            window.print();
+            setTimeout(() => setPreparing(false), 300);
+          };
+          if (tileLayerRef.current) {
+            tileLayerRef.current.once('load', doPrint);
+          }
+          setTimeout(doPrint, 1200);
+        }, 50);
       });
-      if (pts.length > 0) {
-        map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
-      }
     };
 
     window.addEventListener('skyroute:prepare-print', handlePreparePrint);
@@ -100,7 +119,11 @@ export default function PrintJobSheet({
   });
 
   return (
-    <div className="hidden print:block bg-white text-black mt-2">
+    <div
+      className={`${
+        preparing ? 'fixed top-0 left-0 -z-50 pointer-events-none block' : 'hidden'
+      } print:static print:z-auto print:block bg-white text-black mt-2 print-only`}
+    >
       <div className="border-b-2 border-black pb-3 mb-4">
         <h1 className="text-lg font-extrabold tracking-tight uppercase">
           SKY WALKER CONSORTIUM — NIGHT SHIFT ROUTE &amp; WORK ORDER
@@ -124,7 +147,7 @@ export default function PrintJobSheet({
       {/* Dedicated Print-Only Map */}
       <div
         ref={mapContainerRef}
-        style={{ width: '680px', height: '340px', margin: '0 auto 12px auto', overflow: 'hidden' }}
+        style={{ width: '720px', height: '340px', margin: '0 auto 12px auto', overflow: 'hidden' }}
         className="border border-black"
       />
 

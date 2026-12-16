@@ -437,7 +437,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 window.dispatchEvent(new Event('skyroute:prepare-print'));
-                setTimeout(() => window.print(), 400);
+                setTimeout(() => window.print(), 500);
               }}
               disabled={!stops.length}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-400 cursor-pointer disabled:opacity-40"
@@ -932,9 +932,9 @@ export default function App() {
 
         {/* Right Canvas: Interactive Leaflet Map */}
         <section
-          className={`relative ${
+          className={`no-print relative ${
             mobileView === 'map' ? 'h-[calc(100vh-110px)]' : 'hidden md:block'
-          } md:h-[calc(100vh-61px)] print:block print:h-auto`}
+          } md:h-[calc(100vh-61px)]`}
         >
           <MapCanvas
             stops={stops}
@@ -956,6 +956,7 @@ export default function App() {
         {/* A4 Print-Only Work Order Table */}
         <PrintJobSheet
           stops={stops}
+          routeCoordinates={routeCoordinates}
           batchTitle={batchTitle}
           distanceKm={distanceKm}
           durationMin={durationMin}

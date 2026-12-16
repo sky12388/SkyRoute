@@ -1,5 +1,9 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+
 export default function PrintJobSheet({
   stops,
+  routeCoordinates = [],
   batchTitle,
   distanceKm,
   durationMin,
@@ -10,6 +14,85 @@ export default function PrintJobSheet({
   excessKm = 0,
   extraChargeRm = 0,
 }) {
+  const mapContainerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layerGroupRef = useRef(null);
+
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      center: [3.139, 101.6869],
+      zoom: 12,
+      zoomControl: false,
+      attributionControl: false,
+      preferCanvas: false,
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      crossOrigin: 'anonymous',
+    }).addTo(map);
+
+    const group = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    layerGroupRef.current = group;
+
+    const handlePreparePrint = () => {
+      map.invalidateSize({ pan: false });
+      const pts = [];
+      group.eachLayer((layer) => {
+        if (layer.getLatLng) pts.push(layer.getLatLng());
+      });
+      if (pts.length > 0) {
+        map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
+      }
+    };
+
+    window.addEventListener('skyroute:prepare-print', handlePreparePrint);
+    window.addEventListener('beforeprint', handlePreparePrint);
+    return () => {
+      window.removeEventListener('skyroute:prepare-print', handlePreparePrint);
+      window.removeEventListener('beforeprint', handlePreparePrint);
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = layerGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+    const boundsPoints = [];
+
+    if (routeCoordinates.length > 1) {
+      L.polyline(routeCoordinates, {
+        color: '#0284c7',
+        weight: 4,
+        opacity: 0.9,
+      }).addTo(group);
+    }
+
+    stops.forEach((stop, idx) => {
+      const num = idx + 1;
+      const icon = L.divIcon({
+        className: 'skyroute-print-pin',
+        html: `<div style="background:#f59e0b;color:#0f172a;font-weight:800;font-size:11px;width:24px;height:24px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:2px solid #000000;">${num}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+      L.marker([stop.lat, stop.lng], { icon }).addTo(group);
+      boundsPoints.push([stop.lat, stop.lng]);
+    });
+
+    if (boundsPoints.length > 0) {
+      map.invalidateSize({ pan: false });
+      map.fitBounds(L.latLngBounds(boundsPoints), { padding: [30, 30], maxZoom: 16 });
+    }
+  }, [stops, routeCoordinates]);
+
   const today = new Date().toLocaleDateString('en-MY', {
     year: 'numeric',
     month: 'short',
@@ -17,7 +100,7 @@ export default function PrintJobSheet({
   });
 
   return (
-    <div className="hidden print:block bg-white text-black mt-4">
+    <div className="hidden print:block bg-white text-black mt-2">
       <div className="border-b-2 border-black pb-3 mb-4">
         <h1 className="text-lg font-extrabold tracking-tight uppercase">
           SKY WALKER CONSORTIUM — NIGHT SHIFT ROUTE &amp; WORK ORDER
@@ -37,6 +120,13 @@ export default function PrintJobSheet({
           </div>
         </div>
       </div>
+
+      {/* Dedicated Print-Only Map */}
+      <div
+        ref={mapContainerRef}
+        style={{ width: '680px', height: '340px', margin: '0 auto 12px auto', overflow: 'hidden' }}
+        className="border border-black"
+      />
 
       <table className="w-full border-collapse text-[11px]">
         <thead>

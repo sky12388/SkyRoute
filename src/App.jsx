@@ -578,12 +578,41 @@ export default function App() {
 
   const handleStartFromPointX = useCallback(
     async (anchor, count = pointXCount) => {
-      if (!filteredSites.length) return;
+      let masterSites = filteredSites.length ? filteredSites : allSites;
+      if (!masterSites.length) {
+        try {
+          const saved = localStorage.getItem(DATASET_STORAGE_KEY);
+          if (saved) masterSites = JSON.parse(saved);
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      if (!masterSites || !masterSites.length) {
+        const msg = 'Please upload your CSV/Excel file first before scanning nearby sites.';
+        setStatusMsg(msg);
+        window.alert(msg);
+        return;
+      }
+
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const haversineKm = (a, b) => {
+        const R = 6371;
+        const dLat = toRad(b.lat - a.lat);
+        const dLng = toRad(b.lng - a.lng);
+        const sinLat = Math.sin(dLat / 2);
+        const sinLng = Math.sin(dLng / 2);
+        const h =
+          sinLat * sinLat +
+          Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+        return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+      };
+
       const pointXStop = anchor.id
         ? { ...anchor, isPointX: true }
         : {
             id: 'point-x',
-            siteId: anchor.label || 'Point X',
+            siteId: anchor.label || `Point X (${anchor.lat.toFixed(4)}, ${anchor.lng.toFixed(4)})`,
             lat: anchor.lat,
             lng: anchor.lng,
             roadName: 'Starting Anchor (Point X)',
@@ -591,9 +620,9 @@ export default function App() {
             isPointX: true,
           };
 
-      const nearest = filteredSites
+      const nearest = masterSites
         .filter((s) => !s.completed && s.id !== pointXStop.id)
-        .map((s) => ({ site: s, dist: corridorDistanceKm(pointXStop, s) }))
+        .map((s) => ({ site: s, dist: haversineKm(pointXStop, s) }))
         .sort((a, b) => a.dist - b.dist)
         .slice(0, count)
         .map((item) => item.site);
@@ -604,10 +633,12 @@ export default function App() {
       }
 
       const dynamicStops = [pointXStop, ...nearest];
+      setActiveTab('bulk');
+      setBulkMode('zones');
       setStops(dynamicStops);
       await computeRoute(dynamicStops, true);
     },
-    [filteredSites, computeRoute, pointXCount]
+    [filteredSites, allSites, computeRoute, pointXCount]
   );
 
   const handleFillGps = () => {

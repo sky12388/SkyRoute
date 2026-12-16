@@ -1,4 +1,4 @@
-const CACHE_NAME = 'skyroute-kl-v1';
+const CACHE_NAME = 'skyroute-kl-v2';
 const ASSETS_TO_CACHE = ['/', '/index.html', '/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {

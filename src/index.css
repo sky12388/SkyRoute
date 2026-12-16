@@ -60,3 +60,8 @@ aside .text-sm {
   font-size: 17.5px;
   line-height: 1.4;
 }
+
+html,
+body {
+  overflow-x: hidden;
+}

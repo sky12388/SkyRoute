@@ -400,16 +400,16 @@ export default function App() {
   const handleDownloadSampleCsv = () => {
     const csv = [
       'Site ID,Latitude,Longitude,Road Name,Status',
-      'KL-001,3.147100,101.705600,Jalan Sultan Ismail,Pending',
-      'KL-002,3.149200,101.708100,Jalan Raja Chulan,Pending',
-      'KL-003,3.151800,101.711400,Jalan Ampang,Pending',
-      'KL-004,3.144500,101.703200,Jalan Bukit Bintang,Pending',
-      'KL-005,3.142100,101.699800,Jalan Pudu,Pending',
-      'KL-006,3.157900,101.712300,Jalan Tun Razak,Pending',
-      'KL-007,3.160400,101.715100,Jalan Yap Kwan Seng,Pending',
-      'KL-008,3.163200,101.718500,Jalan Semarak,Pending',
-      'KL-009,3.155100,101.721200,Jalan Jelatek,Pending',
-      'KL-010,3.152600,101.724800,Jalan Ampang Hilir,Pending',
+      'WEBE,3.147100,101.705600,Jalan Sultan Ismail,18 meter',
+      'CELCOM,3.149200,101.708100,Jalan Raja Chulan,18 meter',
+      'WEBE,3.151800,101.711400,Jalan Ampang,18 meter',
+      'CELCOM,3.144500,101.703200,Jalan Bukit Bintang,18 meter',
+      'WEBE,3.142100,101.699800,Jalan Pudu,18 meter',
+      'CELCOM,3.157900,101.712300,Jalan Tun Razak,18 meter',
+      'WEBE,3.160400,101.715100,Jalan Yap Kwan Seng,18 meter',
+      'CELCOM,3.163200,101.718500,Jalan Semarak,18 meter',
+      'WEBE,3.155100,101.721200,Jalan Jelatek,18 meter',
+      'CELCOM,3.152600,101.724800,Jalan Ampang Hilir,18 meter',
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

@@ -1091,8 +1091,32 @@ export default function App() {
                 </div>
               )}
               {allSites.length === 0 && masterSites.length > 0 && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-                  Master DB Ready: {masterSites.length} Poles
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px]">
+                  <span className="font-semibold text-emerald-300">
+                    Master DB Ready: {masterSites.length} Poles
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <label className="rounded bg-emerald-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer">
+                      Upload
+                      <input
+                        type="file"
+                        accept=".csv,.xlsx,.xls"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleFileUpload(file);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleDownloadSampleCsv}
+                      className="rounded border border-emerald-500/40 bg-slate-900/70 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-slate-800 cursor-pointer"
+                    >
+                      Sample
+                    </button>
+                  </div>
                 </div>
               )}
               <div className="space-y-1.5" onPaste={handlePasteBox}>

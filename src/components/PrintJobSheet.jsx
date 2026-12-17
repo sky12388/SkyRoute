@@ -78,7 +78,7 @@ export default function PrintJobSheet({
             if (hasTriggeredPrintRef.current) return;
             const imgs = Array.from(mapContainerRef.current?.querySelectorAll('img') || []);
             const allLoaded = imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
-            if (allLoaded || Date.now() - start >= 2000) {
+            if (allLoaded || Date.now() - start >= 2500) {
               doPrint();
             } else {
               checkTimer = setTimeout(checkTiles, 80);
@@ -86,7 +86,7 @@ export default function PrintJobSheet({
           };
           tileLayerRef.current?.on('load', onTileLoad);
           checkTimer = setTimeout(checkTiles, 150);
-          fallbackTimer = setTimeout(doPrint, 2000);
+          fallbackTimer = setTimeout(doPrint, 2500);
         }, 50);
       });
     };
@@ -251,7 +251,7 @@ export default function PrintJobSheet({
 
         <div className="border border-black p-2.5">
           <h2 className="text-xs font-bold uppercase border-b border-black pb-1 mb-1.5">
-            Skylift Distance Limit &amp; Extra Charge
+            Skylift Distance Limit
           </h2>
           <div className="space-y-1 text-[11px]">
             <div className="flex justify-between">
@@ -262,20 +262,12 @@ export default function PrintJobSheet({
               <span>Free Distance Limit:</span>
               <span className="font-mono">{freeLimitKm.toFixed(1)} km</span>
             </div>
-            <div className="flex justify-between">
-              <span>Excess Distance (@ RM {extraRateRm.toFixed(2)}/km):</span>
-              <span className="font-mono">{excessKm.toFixed(2)} km</span>
-            </div>
-            <div className="mt-1.5 pt-1 border-t border-black flex justify-between font-bold text-xs">
-              <span>
-                {excessKm > 0
-                  ? `Exceeds ${freeLimitKm.toFixed(1)} km:`
-                  : `Within ${freeLimitKm.toFixed(1)} km Free Limit:`}
-              </span>
-              <span className="font-mono">
-                {excessKm > 0 ? `+RM ${extraChargeRm.toFixed(2)}` : 'RM 0.00 Extra'}
-              </span>
-            </div>
+            {distanceKm > freeLimitKm && (
+              <div className="mt-1.5 pt-1 border-t border-black flex justify-between font-bold text-xs">
+                <span>Extra Distance:</span>
+                <span className="font-mono">+{(distanceKm - freeLimitKm).toFixed(2)} km</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

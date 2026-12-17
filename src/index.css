@@ -78,6 +78,9 @@ body {
   .print-only .leaflet-container {
     width: 100% !important;
     max-width: 720px !important;
-    height: 340px !important;
+    height: 300px !important;
+    display: block !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

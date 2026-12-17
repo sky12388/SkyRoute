@@ -198,19 +198,15 @@ export async function optimizeOsrmTrip(stops) {
   const coordsParam = stops.map((s) => `${s.lng},${s.lat}`).join(';');
 
   try {
-    const url = `https://router.project-osrm.org/trip/v1/driving/${coordsParam}?source=first&roundtrip=false&overview=full&geometries=geojson`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.code === 'Ok' && data.trips?.length) {
-        const waypoints = data.waypoints || [];
-        const orderedStops = [...stops]
-          .map((stop, idx) => ({
-            stop,
-            order: waypoints[idx]?.waypoint_index ?? idx,
-          }))
-          .sort((a, b) => a.order - b.order)
-          .map((item) => item.stop);
+    const tableUrl = `https://router.project-osrm.org/table/v1/driving/${coordsParam}?annotations=distance`;
+    const tableRes = await fetch(tableUrl);
+    if (tableRes.ok) {
+      const tableData = await tableRes.json();
+      if (tableData.code === 'Ok' && Array.isArray(tableData.distances)) {
+        const matrix = tableData.distances;
+        const bestIndices =
+          stops.length <= 8 ? solveExactOpenPath(matrix) : solveTwoOptOpenPath(matrix);
+        const orderedStops = bestIndices.map((idx) => stops[idx]);
         const routeRes = await fetchOsrmRoute(orderedStops);
         return {
           orderedStops,
@@ -219,20 +215,24 @@ export async function optimizeOsrmTrip(stops) {
       }
     }
   } catch {
-    // Fall through to OSRM Table API
+    // Fall through to OSRM Trip API
   }
 
-  const tableUrl = `https://router.project-osrm.org/table/v1/driving/${coordsParam}?annotations=distance`;
-  const tableRes = await fetch(tableUrl);
-  if (!tableRes.ok) throw new Error('OSRM trip optimization failed');
-  const tableData = await tableRes.json();
-  if (tableData.code !== 'Ok' || !Array.isArray(tableData.distances)) {
-    throw new Error(tableData.message || 'Trip optimization unavailable');
+  const url = `https://router.project-osrm.org/trip/v1/driving/${coordsParam}?source=first&roundtrip=false&overview=full&geometries=geojson`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('OSRM trip optimization failed');
+  const data = await res.json();
+  if (data.code !== 'Ok' || !data.trips?.length) {
+    throw new Error(data.message || 'Trip optimization unavailable');
   }
-  const matrix = tableData.distances;
-  const bestIndices =
-    stops.length <= 8 ? solveExactOpenPath(matrix) : solveTwoOptOpenPath(matrix);
-  const orderedStops = bestIndices.map((idx) => stops[idx]);
+  const waypoints = data.waypoints || [];
+  const orderedStops = [...stops]
+    .map((stop, idx) => ({
+      stop,
+      order: waypoints[idx]?.waypoint_index ?? idx,
+    }))
+    .sort((a, b) => a.order - b.order)
+    .map((item) => item.stop);
   const routeRes = await fetchOsrmRoute(orderedStops);
   return {
     orderedStops,

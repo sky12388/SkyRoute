@@ -18,6 +18,7 @@ export default function PrintJobSheet({
   const mapRef = useRef(null);
   const tileLayerRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const hasTriggeredPrintRef = useRef(false);
   const [preparing, setPreparing] = useState(false);
 
   useEffect(() => {
@@ -41,7 +42,13 @@ export default function PrintJobSheet({
     mapRef.current = map;
     layerGroupRef.current = group;
 
+    const handleAfterPrint = () => {
+      hasTriggeredPrintRef.current = false;
+      setPreparing(false);
+    };
+
     const handlePreparePrint = () => {
+      if (hasTriggeredPrintRef.current) return;
       setPreparing(true);
       requestAnimationFrame(() => {
         setTimeout(() => {
@@ -53,38 +60,43 @@ export default function PrintJobSheet({
           if (pts.length > 0) {
             map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
           }
-          let printed = false;
+          let checkTimer = null;
+          let fallbackTimer = null;
+          const onTileLoad = () => {
+            checkTimer = setTimeout(checkTiles, 50);
+          };
           const doPrint = () => {
-            if (printed) return;
-            printed = true;
+            if (hasTriggeredPrintRef.current) return;
+            hasTriggeredPrintRef.current = true;
+            if (checkTimer) clearTimeout(checkTimer);
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            tileLayerRef.current?.off('load', onTileLoad);
             window.print();
-            setTimeout(() => setPreparing(false), 300);
           };
           const start = Date.now();
           const checkTiles = () => {
-            if (printed) return;
+            if (hasTriggeredPrintRef.current) return;
             const imgs = Array.from(mapContainerRef.current?.querySelectorAll('img') || []);
             const allLoaded = imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
             if (allLoaded || Date.now() - start >= 2000) {
               doPrint();
             } else {
-              setTimeout(checkTiles, 80);
+              checkTimer = setTimeout(checkTiles, 80);
             }
           };
-          if (tileLayerRef.current) {
-            tileLayerRef.current.once('load', () => setTimeout(checkTiles, 50));
-          }
-          setTimeout(checkTiles, 150);
-          setTimeout(doPrint, 2000);
+          tileLayerRef.current?.on('load', onTileLoad);
+          checkTimer = setTimeout(checkTiles, 150);
+          fallbackTimer = setTimeout(doPrint, 2000);
         }, 50);
       });
     };
 
     window.addEventListener('skyroute:prepare-print', handlePreparePrint);
-    window.addEventListener('beforeprint', handlePreparePrint);
+    window.addEventListener('afterprint', handleAfterPrint);
     return () => {
       window.removeEventListener('skyroute:prepare-print', handlePreparePrint);
-      window.removeEventListener('beforeprint', handlePreparePrint);
+      window.removeEventListener('afterprint', handleAfterPrint);
+      hasTriggeredPrintRef.current = false;
       map.remove();
       mapRef.current = null;
     };

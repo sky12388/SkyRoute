@@ -1146,12 +1146,12 @@ export default function App() {
       >
         <div className="flex w-full max-w-none flex-wrap items-center justify-between gap-3 px-3 lg:px-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black shadow">
-              SR
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 text-xs font-black tracking-tight shadow">
+              SKY
             </div>
             <div>
               <h1 className="text-sm sm:text-base font-bold tracking-tight">
-                SkyRoute KL — Streetlight Route Planner
+                Sky Walker Route Planner
               </h1>
               <p className="text-[11px] text-slate-400">
                 Night Shift Maintenance &amp; OSRM Road Routing

@@ -1,6 +1,6 @@
 {
-  "name": "SkyRoute KL — Streetlight Route Planner",
-  "short_name": "SkyRoute KL",
+  "name": "Sky Walker Route Planner",
+  "short_name": "Sky Walker",
   "description": "Night Shift Maintenance & OSRM Road Routing for Sky Walker Consortium",
   "start_url": "/SkyRoute/",
   "scope": "/SkyRoute/",

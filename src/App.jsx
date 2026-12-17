@@ -40,6 +40,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('paste'); // 'paste' | 'bulk'
   const [pasteRows, setPasteRows] = useState(['', '', '', '', '']);
   const [masterSites, setMasterSites] = useState([]);
+  const [visitorCount, setVisitorCount] = useState(null);
+  const [ipInfo, setIpInfo] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackName, setFeedbackName] = useState('');
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [feedbackSent, setFeedbackSent] = useState(false);
 
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
@@ -80,6 +86,24 @@ export default function App() {
 
   // Sync dark mode class on <html>
   useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
       .then((res) => (res.ok ? res.text() : ''))
       .then((csvText) => {
@@ -109,10 +133,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
   // Persist allSites to localStorage for offline PWA usage
+  useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
       .then((res) => (res.ok ? res.text() : ''))
@@ -138,6 +198,24 @@ export default function App() {
           })
           .filter(Boolean);
         if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
       })
       .catch(() => {});
   }, []);
@@ -189,6 +267,24 @@ export default function App() {
 
   // Automatically reverse-geocode stops missing roadName (throttled)
   useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
       .then((res) => (res.ok ? res.text() : ''))
       .then((csvText) => {
@@ -213,6 +309,24 @@ export default function App() {
           })
           .filter(Boolean);
         if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
       })
       .catch(() => {});
   }, []);
@@ -521,6 +635,24 @@ export default function App() {
   };
 
   useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
       .then((res) => (res.ok ? res.text() : ''))
       .then((csvText) => {
@@ -545,6 +677,24 @@ export default function App() {
           })
           .filter(Boolean);
         if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch('https://api.counterapi.dev/v1/skyroute-kl/visits/up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.count === 'number') setVisitorCount(d.count);
+      })
+      .catch(() => {});
+
+    fetch('https://ipwho.is/')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.success !== false && d.ip) {
+          setIpInfo({ ip: d.ip, country: d.country, code: d.country_code });
+        }
       })
       .catch(() => {});
   }, []);
@@ -1762,9 +1912,86 @@ export default function App() {
             ))}
           </div>
 
-          <footer className="mt-auto pt-3 border-t border-slate-800/70 text-center text-[10px] text-slate-500">
-            Sky Walker Consortium &bull; Field Logistics Engine
+          <footer className="mt-auto pt-3 border-t border-slate-800/70 text-center text-[10px] text-slate-500 space-y-1.5">
+            <div>Sky Walker Consortium &bull; Field Logistics Engine</div>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+              <span>Total Visitors: {visitorCount !== null ? visitorCount.toLocaleString() : 'Offline'}</span>
+              <span>
+                {ipInfo ? `IP: ${ipInfo.ip} • ${ipInfo.country} (${ipInfo.code})` : 'IP: Unavailable'}
+              </span>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackSent(false);
+                  setFeedbackOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/70 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-slate-800 cursor-pointer"
+              >
+                💬 Feedback &amp; Suggestion
+              </button>
+            </div>
           </footer>
+
+          {feedbackOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+              <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-amber-400">Feedback &amp; Suggestion</h3>
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackOpen(false)}
+                    className="text-slate-400 hover:text-white text-sm font-bold cursor-pointer"
+                  >
+                    &times;
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={feedbackName}
+                  onChange={(e) => setFeedbackName(e.target.value)}
+                  placeholder="Your Name (optional)"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                />
+                <textarea
+                  rows={3}
+                  value={feedbackMsg}
+                  onChange={(e) => setFeedbackMsg(e.target.value)}
+                  placeholder="Write your feedback or suggestion..."
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                />
+                {feedbackSent && (
+                  <p className="text-[11px] text-emerald-400 font-semibold">
+                    Email client opened — thank you for your feedback!
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackOpen(false)}
+                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const body = encodeURIComponent(
+                        `Name: ${feedbackName || 'Anonymous'}\n\n${feedbackMsg}`
+                      );
+                      window.location.href = `mailto:support@smartassist.asia?subject=SkyRoute%20KL%20Feedback&body=${body}`;
+                      setFeedbackSent(true);
+                    }}
+                    disabled={!feedbackMsg.trim()}
+                    className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-40"
+                  >
+                    Send
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </aside>
 
         {/* Right Canvas: Interactive Leaflet Map */}

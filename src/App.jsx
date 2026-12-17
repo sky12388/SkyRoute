@@ -51,9 +51,11 @@ export default function App() {
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
   const [pointXCount, setPointXCount] = useState(5);
+  const [pointXError, setPointXError] = useState('');
   const [gpsLocation, setGpsLocation] = useState(null);
   const [manualInput, setManualInput] = useState('');
   const [manualNearbyCount, setManualNearbyCount] = useState(5);
+  const [manualError, setManualError] = useState('');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
@@ -822,31 +824,83 @@ export default function App() {
   };
 
   const handleManualSearchNearby = async () => {
-    const coords = parseManualCoords();
-    if (!coords || !filteredSites.length) return;
-    const anchor = {
-      id: `custom-${Date.now()}`,
-      siteId: 'Point X',
-      lat: coords.lat,
-      lng: coords.lng,
-      roadName: 'Custom Coordinate',
-      completed: false,
-      isPointX: true,
+    setManualError('');
+    let anchor = null;
+    if (!manualInput.trim()) {
+      if (stops.length > 0) {
+        anchor = stops[stops.length - 1];
+      } else {
+        const msg = 'Enter a valid Lat, Long or tap GPS first';
+        setManualError(msg);
+        setStatusMsg(msg);
+        return;
+      }
+    } else {
+      const coords = parseManualCoords();
+      if (!coords) {
+        const msg = 'Enter a valid Lat, Long or tap GPS first';
+        setManualError(msg);
+        return;
+      }
+      anchor = {
+        id: `custom-${Date.now()}`,
+        siteId: 'Point X',
+        lat: coords.lat,
+        lng: coords.lng,
+        roadName: 'Custom Coordinate',
+        completed: false,
+        isPointX: true,
+      };
+    }
+
+    let availableSites = filteredSites.length ? filteredSites : allSites;
+    if (!availableSites.length) {
+      try {
+        const saved = localStorage.getItem(DATASET_STORAGE_KEY);
+        if (saved) availableSites = JSON.parse(saved);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if ((!availableSites || !availableSites.length) && masterSites.length) {
+      availableSites = masterSites;
+    }
+    if (!availableSites || !availableSites.length) {
+      setManualError('Please upload a CSV/Excel file first.');
+      return;
+    }
+
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const haversineKm = (a, b) => {
+      const R = 6371;
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const s1 = Math.sin(dLat / 2);
+      const s2 = Math.sin(dLng / 2);
+      const h = s1 * s1 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * s2 * s2;
+      return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     };
+
     const activeIds = new Set(stops.map((s) => s.id));
-    const nearest = filteredSites
-      .filter((s) => !s.completed && !activeIds.has(s.id))
-      .map((s) => ({ site: s, dist: corridorDistanceKm(anchor, s) }))
+    const nearest = availableSites
+      .filter((s) => !s.completed && !activeIds.has(s.id) && s.id !== anchor.id)
+      .map((s) => ({ site: s, dist: haversineKm(anchor, s) }))
       .sort((a, b) => a.dist - b.dist)
       .slice(0, manualNearbyCount)
       .map((item) => item.site);
 
     if (!nearest.length) {
+      setManualError('No uncompleted poles available near that coordinate.');
       setStatusMsg('No uncompleted poles available near that coordinate.');
       return;
     }
 
-    const nextStops = stops.length === 0 ? [anchor, ...nearest] : [...stops, anchor, ...nearest];
+    const nextStops =
+      stops.length === 0
+        ? [anchor, ...nearest]
+        : manualInput.trim()
+        ? [...stops, anchor, ...nearest]
+        : [...stops, ...nearest];
     const nextSelected = new Set(selectedIds);
     nearest.forEach((s) => nextSelected.add(s.id));
     setSelectedIds(nextSelected);
@@ -1016,11 +1070,14 @@ export default function App() {
   };
 
   const handleSearchPointX = () => {
+    setPointXError('');
     const [latStr, lngStr] = pointXInput.split(',').map((v) => v.trim());
     const lat = parseFloat(latStr);
     const lng = parseFloat(lngStr);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      setStatusMsg('Enter valid Lat, Long (e.g. 3.1471, 101.7056)');
+      const msg = 'Enter a valid Lat, Long or tap My GPS first';
+      setPointXError(msg);
+      setStatusMsg(msg);
       return;
     }
     handleStartFromPointX({ lat, lng, label: 'Point X' }, pointXCount);
@@ -1461,6 +1518,9 @@ export default function App() {
                   >
                     Search &amp; Generate Route
                   </button>
+                  {pointXError && (
+                    <p className="text-[11px] font-semibold text-rose-400">{pointXError}</p>
+                  )}
                 </div>
               )}
 
@@ -1672,6 +1732,9 @@ export default function App() {
                           Search &amp; Add Nearby ({manualNearbyCount})
                         </button>
                       </div>
+                      {manualError && (
+                        <p className="text-[11px] font-semibold text-rose-400">{manualError}</p>
+                      )}
                     </div>
                   )}
                 </div>

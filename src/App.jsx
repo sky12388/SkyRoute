@@ -301,15 +301,12 @@ export default function App() {
 
   // Mode A: Quick Paste -> Plot & Optimize
   const handlePlotPaste = async () => {
-    let joined = pasteRows.map((r) => r.trim()).filter(Boolean).join('\n');
-    if (!joined) {
-      const sampleLines = SAMPLE_PASTE.split('\n').slice(0, 5);
-      setPasteRows([...sampleLines, ...Array(Math.max(0, 5 - sampleLines.length)).fill('')]);
-      joined = sampleLines.join('\n');
-    }
+    const joined = pasteRows.map((r) => r.trim()).filter(Boolean).join('\n');
     const parsed = parseCoordinateLines(joined);
-    if (!parsed.length) {
-      setStatusMsg('No valid coordinates found. Try "3.14709888, 101.70561203".');
+    if (parsed.length < 2) {
+      const msg = 'Please enter at least 2 coordinates';
+      setStatusMsg(msg);
+      window.alert(msg);
       return;
     }
     const withSaved = applySavedCompleted(parsed);
@@ -1089,7 +1086,7 @@ export default function App() {
                 className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-400 cursor-pointer disabled:opacity-50"
               >
                 <Route className="h-4 w-4" />
-                {loadingRoute ? 'Routing...' : 'Plot & Optimize Route'}
+                {loadingRoute ? 'Routing...' : 'Generate Route'}
               </button>
             </div>
           )}

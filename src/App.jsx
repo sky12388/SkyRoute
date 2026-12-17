@@ -997,9 +997,15 @@ export default function App() {
           lng: pos.coords.longitude,
           label: 'You Are Here (GPS)',
         };
+        const formatted = `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`;
         setGpsLocation(coords);
-        setPointXInput(`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`);
-        setStatusMsg(`GPS locked: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`);
+        setPointXInput(formatted);
+        setPasteRows((prev) => {
+          const next = [...prev];
+          next[0] = formatted;
+          return next;
+        });
+        setStatusMsg('GPS saved to Stop 1');
       },
       () => setStatusMsg('Unable to get GPS location.'),
       { enableHighAccuracy: true, timeout: 8000 }

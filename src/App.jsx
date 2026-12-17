@@ -39,6 +39,7 @@ export default function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState('paste'); // 'paste' | 'bulk'
   const [pasteRows, setPasteRows] = useState(['', '', '', '', '']);
+  const [nearbyCount, setNearbyCount] = useState(4);
   const [masterSites, setMasterSites] = useState([]);
   const [visitorCount, setVisitorCount] = useState(null);
   const [ipInfo, setIpInfo] = useState(null);
@@ -453,27 +454,28 @@ export default function App() {
       return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     };
 
-    const nearest4 = availableSites
+    const count = Math.max(1, Math.min(25, Number(nearbyCount) || 4));
+    const nearestN = availableSites
       .filter((s) => !s.completed && !(Math.abs(s.lat - anchor.lat) < 1e-6 && Math.abs(s.lng - anchor.lng) < 1e-6))
       .map((s) => ({ site: s, dist: haversineKm(anchor, s) }))
       .sort((a, b) => a.dist - b.dist)
-      .slice(0, 4)
+      .slice(0, count)
       .map((item) => item.site);
 
-    if (!nearest4.length) {
+    if (!nearestN.length) {
       setStatusMsg('No nearby uncompleted poles found.');
       return;
     }
 
     const filledRows = [
       pasteRows[0],
-      ...nearest4.map((s) => `${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}`),
-      ...pasteRows.slice(5),
+      ...nearestN.map((s) => `${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}`),
     ];
+    while (filledRows.length < 5) filledRows.push('');
     setPasteRows(filledRows);
-    const all5 = [anchor, ...nearest4];
-    setStops(all5);
-    await computeRoute(all5, true);
+    const allStops = [anchor, ...nearestN];
+    setStops(allStops);
+    await computeRoute(allStops, true);
   };
 
   // Mode A: Quick Paste -> Plot & Optimize
@@ -1240,10 +1242,10 @@ export default function App() {
                   {ocrStatus}
                 </div>
               )}
-              {allSites.length === 0 && masterSites.length > 0 && (
+              {(allSites.length > 0 || masterSites.length > 0) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px]">
                   <span className="font-semibold text-emerald-300">
-                    Master DB Ready: {masterSites.length} Poles
+                    Master DB Ready: {allSites.length > 0 ? filteredSites.length : masterSites.length} Poles
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <label className="rounded bg-emerald-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer">
@@ -1316,14 +1318,25 @@ export default function App() {
                   >
                     + Add Coordinate
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleFill4Nearby}
-                    disabled={loadingRoute}
-                    className="flex-1 rounded-lg border border-sky-500/40 bg-sky-500/15 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer disabled:opacity-40"
-                  >
-                    + Fill 4 Nearby
-                  </button>
+                  <div className="flex flex-1 items-center gap-1.5 min-w-0">
+                    <input
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={nearbyCount}
+                      onChange={(e) => setNearbyCount(e.target.value)}
+                      className="w-14 shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-center text-xs font-semibold text-slate-100 focus:outline-none focus:border-sky-400"
+                      title="Number of nearby sites to fetch"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleFill4Nearby}
+                      disabled={loadingRoute}
+                      className="flex-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer disabled:opacity-40"
+                    >
+                      Find Nearby Sites
+                    </button>
+                  </div>
                 </div>
               </div>
               <button

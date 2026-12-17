@@ -38,7 +38,8 @@ const SAMPLE_PASTE = `3.14709888, 101.70561203 | POLE-BB-01 | Lampu malap
 export default function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState('paste'); // 'paste' | 'bulk'
-  const [pasteText, setPasteText] = useState(SAMPLE_PASTE);
+  const [pasteRows, setPasteRows] = useState(['', '', '', '', '']);
+  const [masterSites, setMasterSites] = useState([]);
 
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
@@ -79,10 +80,68 @@ export default function App() {
 
   // Sync dark mode class on <html>
   useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!csvText) return;
+        const lines = csvText.split(/\r?\n/).slice(1).filter(Boolean);
+        const parsed = lines
+          .map((line, idx) => {
+            const cols = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g) || [];
+            const clean = (v) => String(v || '').replace(/^"|"$/g, '').trim();
+            const lat = parseFloat(clean(cols[1]));
+            const lng = parseFloat(clean(cols[2]));
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            return {
+              id: `master-${idx}`,
+              siteId: clean(cols[0]) || `POLE-${idx + 1}`,
+              lat,
+              lng,
+              roadName: clean(cols[3]),
+              description: clean(cols[4]),
+              completed: false,
+            };
+          })
+          .filter(Boolean);
+        if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
   // Persist allSites to localStorage for offline PWA usage
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!csvText) return;
+        const lines = csvText.split(/\r?\n/).slice(1).filter(Boolean);
+        const parsed = lines
+          .map((line, idx) => {
+            const cols = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g) || [];
+            const clean = (v) => String(v || '').replace(/^"|"$/g, '').trim();
+            const lat = parseFloat(clean(cols[1]));
+            const lng = parseFloat(clean(cols[2]));
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            return {
+              id: `master-${idx}`,
+              siteId: clean(cols[0]) || `POLE-${idx + 1}`,
+              lat,
+              lng,
+              roadName: clean(cols[3]),
+              description: clean(cols[4]),
+              completed: false,
+            };
+          })
+          .filter(Boolean);
+        if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     try {
       if (allSites.length > 0) {
@@ -129,6 +188,35 @@ export default function App() {
   }, []);
 
   // Automatically reverse-geocode stops missing roadName (throttled)
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!csvText) return;
+        const lines = csvText.split(/\r?\n/).slice(1).filter(Boolean);
+        const parsed = lines
+          .map((line, idx) => {
+            const cols = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g) || [];
+            const clean = (v) => String(v || '').replace(/^"|"$/g, '').trim();
+            const lat = parseFloat(clean(cols[1]));
+            const lng = parseFloat(clean(cols[2]));
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            return {
+              id: `master-${idx}`,
+              siteId: clean(cols[0]) || `POLE-${idx + 1}`,
+              lat,
+              lng,
+              roadName: clean(cols[3]),
+              description: clean(cols[4]),
+              completed: false,
+            };
+          })
+          .filter(Boolean);
+        if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const missing = stops.filter((s) => !s.roadName);
@@ -213,12 +301,13 @@ export default function App() {
 
   // Mode A: Quick Paste -> Plot & Optimize
   const handlePlotPaste = async () => {
-    let sourceText = pasteText;
-    if (!sourceText.trim()) {
-      sourceText = SAMPLE_PASTE;
-      setPasteText(SAMPLE_PASTE);
+    let joined = pasteRows.map((r) => r.trim()).filter(Boolean).join('\n');
+    if (!joined) {
+      const sampleLines = SAMPLE_PASTE.split('\n').slice(0, 5);
+      setPasteRows([...sampleLines, ...Array(Math.max(0, 5 - sampleLines.length)).fill('')]);
+      joined = sampleLines.join('\n');
     }
-    const parsed = parseCoordinateLines(sourceText);
+    const parsed = parseCoordinateLines(joined);
     if (!parsed.length) {
       setStatusMsg('No valid coordinates found. Try "3.14709888, 101.70561203".');
       return;
@@ -370,6 +459,35 @@ export default function App() {
     setStops(nextStops);
     await computeRoute(nextStops, false);
   };
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}master-poles.csv`)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!csvText) return;
+        const lines = csvText.split(/\r?\n/).slice(1).filter(Boolean);
+        const parsed = lines
+          .map((line, idx) => {
+            const cols = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g) || [];
+            const clean = (v) => String(v || '').replace(/^"|"$/g, '').trim();
+            const lat = parseFloat(clean(cols[1]));
+            const lng = parseFloat(clean(cols[2]));
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            return {
+              id: `master-${idx}`,
+              siteId: clean(cols[0]) || `POLE-${idx + 1}`,
+              lat,
+              lng,
+              roadName: clean(cols[3]),
+              description: clean(cols[4]),
+              completed: false,
+            };
+          })
+          .filter(Boolean);
+        if (parsed.length > 0) setMasterSites(parsed);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onBeforeInstall = (e) => {
@@ -547,12 +665,12 @@ export default function App() {
         setOcrStatus('No Malaysia/KL coordinates found in image.');
         return;
       }
-      const nextText = pasteText.trim()
-        ? `${pasteText.trim()}\n${extracted.join('\n')}`
-        : extracted.join('\n');
-      setPasteText(nextText);
+      const existing = pasteRows.map((r) => r.trim()).filter(Boolean);
+      const merged = [...existing, ...extracted];
+      const padded = merged.length >= 5 ? merged : [...merged, ...Array(5 - merged.length).fill('')];
+      setPasteRows(padded);
       setOcrStatus(`Extracted ${extracted.length} coordinates from image`);
-      const parsed = parseCoordinateLines(nextText);
+      const parsed = parseCoordinateLines(merged.join('\n'));
       if (parsed.length > 0) {
         setStops(parsed);
         await computeRoute(parsed, true);
@@ -601,17 +719,20 @@ export default function App() {
 
   const handleStartFromPointX = useCallback(
     async (anchor, count = pointXCount) => {
-      let masterSites = filteredSites.length ? filteredSites : allSites;
-      if (!masterSites.length) {
+      let availableSites = filteredSites.length ? filteredSites : allSites;
+      if (!availableSites.length) {
         try {
           const saved = localStorage.getItem(DATASET_STORAGE_KEY);
-          if (saved) masterSites = JSON.parse(saved);
+          if (saved) availableSites = JSON.parse(saved);
         } catch {
           // ignore storage errors
         }
       }
+      if ((!availableSites || !availableSites.length) && masterSites.length) {
+        availableSites = masterSites;
+      }
 
-      if (!masterSites || !masterSites.length) {
+      if (!availableSites || !availableSites.length) {
         const msg = 'Please upload your CSV/Excel file first before scanning nearby sites.';
         setStatusMsg(msg);
         window.alert(msg);
@@ -643,7 +764,7 @@ export default function App() {
             isPointX: true,
           };
 
-      const nearest = masterSites
+      const nearest = availableSites
         .filter((s) => !s.completed && s.id !== pointXStop.id)
         .map((s) => ({ site: s, dist: haversineKm(pointXStop, s) }))
         .sort((a, b) => a.dist - b.dist)
@@ -661,7 +782,7 @@ export default function App() {
       setStops(dynamicStops);
       await computeRoute(dynamicStops, true);
     },
-    [filteredSites, allSites, computeRoute, pointXCount]
+    [filteredSites, allSites, masterSites, computeRoute, pointXCount]
   );
 
   const handleFillGps = () => {
@@ -909,18 +1030,58 @@ export default function App() {
                   {ocrStatus}
                 </div>
               )}
-              <textarea
-                rows={5}
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                onPaste={handlePasteBox}
-                placeholder="3.14709888, 101.70561203&#10;3.14891200N 101.71124500E | POLE-02"
-                className={`w-full rounded-xl border p-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-amber-500 ${
-                  darkMode
-                    ? 'border-slate-800 bg-slate-900 text-slate-100 placeholder:text-slate-500'
-                    : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
-                }`}
-              />
+              {allSites.length === 0 && masterSites.length > 0 && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                  Master DB Ready: {masterSites.length} Poles
+                </div>
+              )}
+              <div className="space-y-1.5" onPaste={handlePasteBox}>
+                {pasteRows.map((rowVal, idx) => (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    <span className="w-12 shrink-0 text-[11px] font-semibold text-slate-400">
+                      Stop {idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      value={rowVal}
+                      onChange={(e) => {
+                        const next = [...pasteRows];
+                        next[idx] = e.target.value;
+                        setPasteRows(next);
+                      }}
+                      placeholder="Lat, Long (e.g. 3.1471, 101.7056)"
+                      className={`flex-1 min-w-0 rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
+                        darkMode
+                          ? 'border-slate-800 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                          : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (pasteRows.length > 5) {
+                          setPasteRows(pasteRows.filter((_, i) => i !== idx));
+                        } else {
+                          const next = [...pasteRows];
+                          next[idx] = '';
+                          setPasteRows(next);
+                        }
+                      }}
+                      className="shrink-0 rounded-lg border border-slate-700 bg-slate-900/70 px-2 py-1.5 text-xs font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
+                      title={pasteRows.length > 5 ? 'Remove row' : 'Clear row'}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setPasteRows([...pasteRows, ''])}
+                  className="w-full rounded-lg border border-dashed border-slate-700 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-500 hover:text-amber-300 cursor-pointer"
+                >
+                  + Add Coordinate
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={handlePlotPaste}

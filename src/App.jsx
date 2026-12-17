@@ -1095,7 +1095,7 @@ export default function App() {
                   <span className="font-semibold text-emerald-300">
                     Master DB Ready: {masterSites.length} Poles
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <label className="rounded bg-emerald-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer">
                       Upload
                       <input
@@ -1158,7 +1158,7 @@ export default function App() {
                     </button>
                   </div>
                 ))}
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setPasteRows([...pasteRows, ''])}
@@ -1274,7 +1274,7 @@ export default function App() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="text"
                       value={pointXInput}
@@ -1410,7 +1410,7 @@ export default function App() {
                       </div>
 
                       {bulkMode === 'zones' && zones.length > 0 && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleSelectZone(Math.max(0, activeZoneIdx - 1))}
@@ -1459,7 +1459,7 @@ export default function App() {
                           </button>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="text"
                           value={manualInput}
@@ -1527,7 +1527,7 @@ export default function App() {
                 <span className="font-semibold">
                   {stops.length} Stops &bull; {distanceKm} km &bull; ~{durationMin} min
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleReverseOrder}
@@ -1551,6 +1551,23 @@ export default function App() {
                     <Sparkles className="h-3 w-3" />
                     Optimize (TSP)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStops([]);
+                      setRouteCoordinates([]);
+                      setDistanceKm(0);
+                      setDurationMin(0);
+                      setLegs([]);
+                      setSelectedIds(new Set());
+                      setPasteRows(['', '', '', '', '']);
+                      setStatusMsg('Route cleared. Master DB kept.');
+                    }}
+                    className="inline-flex items-center rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                    title="Clear route & pins (keeps Master DB)"
+                  >
+                    Clear
+                  </button>
                 </div>
               </div>
               {statusMsg && (
@@ -1568,7 +1585,7 @@ export default function App() {
                   >
                     Start From My GPS (Point X)
                   </button>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] font-semibold text-emerald-300 shrink-0">
                       + Scan Nearby from Last Stop:
                     </span>

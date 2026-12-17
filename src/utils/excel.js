@@ -3,9 +3,10 @@ import * as XLSX from 'xlsx';
 const COLUMN_ALIASES = {
   lat: ['lat', 'latitude', 'y', 'lat_dd', 'lintang'],
   lng: ['lng', 'lon', 'long', 'longitude', 'x', 'lng_dd', 'bujur'],
-  siteId: ['site id', 'site_id', 'siteid', 'pole', 'pole id', 'pole_id', 'id', 'index', 'no', 'code'],
-  roadName: ['road', 'road name', 'road_name', 'jalan', 'street', 'location', 'area'],
-  description: ['description', 'desc', 'notes', 'note', 'remarks', 'remark', 'issue', 'fault'],
+  latLong: ['latlong', 'lat long', 'lat_long', 'lat/long', 'coordinates', 'coord', 'koordinat'],
+  siteId: ['site id', 'site_id', 'siteid', 'pole', 'pole id', 'pole_id', 'pemilik rangkaian', 'pemilik', 'rangkaian', 'id', 'index', 'no', 'code'],
+  roadName: ['road', 'road name', 'road_name', 'alamat lokasi struktur', 'alamat lokasi', 'alamat', 'jalan', 'street', 'location', 'area'],
+  description: ['description', 'desc', 'notes', 'note', 'remarks', 'remark', 'ketinggian struktur', 'ketinggian', 'issue', 'fault'],
   status: ['status', 'state', 'condition', 'keadaan', 'bina'],
   zone: ['zone', 'zon', 'night', 'batch', 'group', 'cluster'],
 };
@@ -33,6 +34,23 @@ function findColumnKey(headers, aliases) {
 /**
  * Parse .xlsx, .xls, or .csv File into normalized site objects.
  */
+function extractLatLng(row, latKey, lngKey, latLongKey) {
+  if (latKey && lngKey) {
+    const lat = parseFloat(String(row[latKey]).replace(/[^\d.-]/g, ''));
+    const lng = parseFloat(String(row[lngKey]).replace(/[^\d.-]/g, ''));
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+  }
+  if (latLongKey && row[latLongKey] != null) {
+    const m = String(row[latLongKey]).match(/(-?\d{1,3}(?:\.\d+)?)\s*[,;\s\t/|]+\s*(-?\d{1,3}(?:\.\d+)?)/);
+    if (m) {
+      const lat = parseFloat(m[1]);
+      const lng = parseFloat(m[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    }
+  }
+  return null;
+}
+
 export async function parseSpreadsheetFile(file) {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
@@ -50,23 +68,24 @@ export async function parseSpreadsheetFile(file) {
   const headers = Object.keys(rows[0]);
   const latKey = findColumnKey(headers, COLUMN_ALIASES.lat);
   const lngKey = findColumnKey(headers, COLUMN_ALIASES.lng);
+  const latLongKey = findColumnKey(headers, COLUMN_ALIASES.latLong);
   const siteIdKey = findColumnKey(headers, COLUMN_ALIASES.siteId);
   const roadKey = findColumnKey(headers, COLUMN_ALIASES.roadName);
   const descKey = findColumnKey(headers, COLUMN_ALIASES.description);
   const statusKey = findColumnKey(headers, COLUMN_ALIASES.status);
   const zoneKey = findColumnKey(headers, COLUMN_ALIASES.zone);
 
-  if (!latKey || !lngKey) {
+  if ((!latKey || !lngKey) && !latLongKey) {
     throw new Error(
-      'Could not auto-detect Latitude and Longitude columns. Please include "Latitude" and "Longitude" headers.'
+      'Could not auto-detect Latitude/Longitude or LatLong columns. Please include "Latitude" & "Longitude" or "LatLong" headers.'
     );
   }
 
   const sites = [];
   rows.forEach((row, idx) => {
-    const lat = parseFloat(String(row[latKey]).replace(/[^\d.-]/g, ''));
-    const lng = parseFloat(String(row[lngKey]).replace(/[^\d.-]/g, ''));
-    if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+    const coords = extractLatLng(row, latKey, lngKey, latLongKey);
+    if (!coords) return;
+    const { lat, lng } = coords;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
 
     sites.push({
@@ -114,21 +133,22 @@ export async function parseSpreadsheetFromUrl(rawUrl) {
   const headers = Object.keys(rows[0]);
   const latKey = findColumnKey(headers, COLUMN_ALIASES.lat);
   const lngKey = findColumnKey(headers, COLUMN_ALIASES.lng);
+  const latLongKey = findColumnKey(headers, COLUMN_ALIASES.latLong);
   const siteIdKey = findColumnKey(headers, COLUMN_ALIASES.siteId);
   const roadKey = findColumnKey(headers, COLUMN_ALIASES.roadName);
   const descKey = findColumnKey(headers, COLUMN_ALIASES.description);
   const statusKey = findColumnKey(headers, COLUMN_ALIASES.status);
   const zoneKey = findColumnKey(headers, COLUMN_ALIASES.zone);
 
-  if (!latKey || !lngKey) {
-    throw new Error('Could not auto-detect Latitude and Longitude columns from URL.');
+  if ((!latKey || !lngKey) && !latLongKey) {
+    throw new Error('Could not auto-detect Latitude/Longitude or LatLong columns from URL.');
   }
 
   const sites = [];
   rows.forEach((row, idx) => {
-    const lat = parseFloat(String(row[latKey]).replace(/[^\d.-]/g, ''));
-    const lng = parseFloat(String(row[lngKey]).replace(/[^\d.-]/g, ''));
-    if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+    const coords = extractLatLng(row, latKey, lngKey, latLongKey);
+    if (!coords) return;
+    const { lat, lng } = coords;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
 
     sites.push({

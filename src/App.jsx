@@ -299,6 +299,69 @@ export default function App() {
     }
   }, []);
 
+  const handleFill4Nearby = async () => {
+    const parsedStop1 = parseCoordinateLines(pasteRows[0] || '');
+    if (!parsedStop1.length) {
+      const msg = 'Please enter a valid coordinate in Stop 1 first.';
+      setStatusMsg(msg);
+      window.alert(msg);
+      return;
+    }
+    const anchor = parsedStop1[0];
+
+    let availableSites = filteredSites.length ? filteredSites : allSites;
+    if (!availableSites.length) {
+      try {
+        const saved = localStorage.getItem(DATASET_STORAGE_KEY);
+        if (saved) availableSites = JSON.parse(saved);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if ((!availableSites || !availableSites.length) && masterSites.length) {
+      availableSites = masterSites;
+    }
+    if (!availableSites || !availableSites.length) {
+      const msg = 'Master DB not loaded yet. Please upload a CSV/Excel file first.';
+      setStatusMsg(msg);
+      window.alert(msg);
+      return;
+    }
+
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const haversineKm = (a, b) => {
+      const R = 6371;
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const s1 = Math.sin(dLat / 2);
+      const s2 = Math.sin(dLng / 2);
+      const h = s1 * s1 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * s2 * s2;
+      return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    };
+
+    const nearest4 = availableSites
+      .filter((s) => !s.completed && !(Math.abs(s.lat - anchor.lat) < 1e-6 && Math.abs(s.lng - anchor.lng) < 1e-6))
+      .map((s) => ({ site: s, dist: haversineKm(anchor, s) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 4)
+      .map((item) => item.site);
+
+    if (!nearest4.length) {
+      setStatusMsg('No nearby uncompleted poles found.');
+      return;
+    }
+
+    const filledRows = [
+      pasteRows[0],
+      ...nearest4.map((s) => `${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}`),
+      ...pasteRows.slice(5),
+    ];
+    setPasteRows(filledRows);
+    const all5 = [anchor, ...nearest4];
+    setStops(all5);
+    await computeRoute(all5, true);
+  };
+
   // Mode A: Quick Paste -> Plot & Optimize
   const handlePlotPaste = async () => {
     const joined = pasteRows.map((r) => r.trim()).filter(Boolean).join('\n');
@@ -1071,13 +1134,23 @@ export default function App() {
                     </button>
                   </div>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => setPasteRows([...pasteRows, ''])}
-                  className="w-full rounded-lg border border-dashed border-slate-700 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-500 hover:text-amber-300 cursor-pointer"
-                >
-                  + Add Coordinate
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPasteRows([...pasteRows, ''])}
+                    className="flex-1 rounded-lg border border-dashed border-slate-700 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-500 hover:text-amber-300 cursor-pointer"
+                  >
+                    + Add Coordinate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFill4Nearby}
+                    disabled={loadingRoute}
+                    className="flex-1 rounded-lg border border-sky-500/40 bg-sky-500/15 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer disabled:opacity-40"
+                  >
+                    + Fill 4 Nearby
+                  </button>
+                </div>
               </div>
               <button
                 type="button"

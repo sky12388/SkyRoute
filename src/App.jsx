@@ -948,6 +948,29 @@ export default function App() {
     }
   };
 
+  const handleRowPaste = (e, startIdx) => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!text.includes('\n')) return;
+    e.preventDefault();
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) return;
+    const formatted = lines.map((line) => {
+      const parsed = parseCoordinateLines(line);
+      return parsed.length ? `${parsed[0].lat}, ${parsed[0].lng}` : line;
+    });
+    const next = [...pasteRows];
+    while (next.length < startIdx + formatted.length) {
+      next.push('');
+    }
+    formatted.forEach((val, offset) => {
+      next[startIdx + offset] = val;
+    });
+    setPasteRows(next);
+  };
+
   const handlePasteBox = (e) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -1342,6 +1365,7 @@ export default function App() {
                         next[idx] = e.target.value;
                         setPasteRows(next);
                       }}
+                      onPaste={(e) => handleRowPaste(e, idx)}
                       placeholder="Lat, Long (e.g. 3.1471, 101.7056)"
                       className={`flex-1 min-w-0 rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
                         darkMode

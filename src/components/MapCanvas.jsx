@@ -13,6 +13,8 @@ export default function MapCanvas({
   selectedIds,
   onToggleSelectSite,
   onStartFromHere,
+  gpsLocation,
+  onLocateGps,
   routeCoordinates,
   darkMode,
 }) {
@@ -220,14 +222,48 @@ export default function MapCanvas({
       }
     }
 
+    if (gpsLocation) {
+      L.circle([gpsLocation.lat, gpsLocation.lng], {
+        radius: 120,
+        color: '#38bdf8',
+        weight: 1,
+        fillColor: '#38bdf8',
+        fillOpacity: 0.2,
+      }).addTo(markers);
+      L.circleMarker([gpsLocation.lat, gpsLocation.lng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor: '#0284c7',
+        fillOpacity: 1,
+      })
+        .bindPopup('<strong>You Are Here (GPS)</strong>')
+        .addTo(markers);
+      if (boundsPoints.length === 0) {
+        map.setView([gpsLocation.lat, gpsLocation.lng], 15);
+      } else {
+        boundsPoints.push([gpsLocation.lat, gpsLocation.lng]);
+      }
+    }
+
     if (boundsPoints.length > 0) {
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
     }
-  }, [stops, allSites, zones, activeZoneColor, bulkMode, selectedIds, routeCoordinates, onToggleSelectSite, onStartFromHere]);
+  }, [stops, allSites, zones, activeZoneColor, bulkMode, selectedIds, routeCoordinates, onToggleSelectSite, onStartFromHere, gpsLocation]);
 
   return (
-    <div className="relative h-full w-full min-h-[380px] print-map-box">
+    <div className="relative h-full w-full min-h-[260px] print-map-box">
+      {onLocateGps && (
+        <button
+          type="button"
+          onClick={onLocateGps}
+          className="no-print absolute bottom-7 right-3 z-[400] rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-lg border border-slate-300 hover:bg-sky-50 cursor-pointer"
+          title="Center map on my GPS location"
+        >
+          📍 My GPS
+        </button>
+      )}
       <div
         ref={containerRef}
         className={`h-full w-full z-0 ${darkMode ? 'bg-slate-900' : 'bg-slate-200'}`}

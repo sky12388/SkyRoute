@@ -43,6 +43,7 @@ export default function App() {
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
   const [pointXCount, setPointXCount] = useState(5);
+  const [gpsLocation, setGpsLocation] = useState(null);
   const [manualInput, setManualInput] = useState('');
   const [manualNearbyCount, setManualNearbyCount] = useState(5);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -576,6 +577,28 @@ export default function App() {
     }
   };
 
+  const handleLocateGps = useCallback(() => {
+    if (!navigator.geolocation) {
+      setStatusMsg('Geolocation unavailable on this device.');
+      return;
+    }
+    setStatusMsg('Locating your GPS...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          label: 'You Are Here (GPS)',
+        };
+        setGpsLocation(coords);
+        setPointXInput(`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`);
+        setStatusMsg(`GPS locked: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`);
+      },
+      () => setStatusMsg('Unable to get GPS location.'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }, []);
+
   const handleStartFromPointX = useCallback(
     async (anchor, count = pointXCount) => {
       let masterSites = filteredSites.length ? filteredSites : allSites;
@@ -819,7 +842,7 @@ export default function App() {
       <main className="w-full max-w-none flex-1 flex flex-col md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[460px_1fr] xl:grid-cols-[500px_1fr] print-container">
         {/* Left Sidebar (Hidden on Print) */}
         <aside
-          className={`no-print order-2 md:order-1 flex flex-col w-full flex-1 min-h-0 overflow-y-auto border-t md:border-t-0 md:border-r px-4 pt-4 pb-8 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
+          className={`no-print relative z-10 order-2 md:order-1 flex flex-col w-full flex-1 min-h-0 overflow-y-auto border-t md:border-t-0 md:border-r px-4 pt-3 pb-8 gap-4 md:h-[calc(100vh-61px)] md:overflow-y-auto ${
             darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
           }`}
         >
@@ -980,7 +1003,7 @@ export default function App() {
                       Scan Nearby from Point X
                     </span>
                     <div className="flex items-center gap-1 rounded-lg bg-slate-900/70 p-0.5 text-[10px] font-semibold">
-                      {[5, 10].map((cnt) => (
+                      {[3, 5, 7, 10].map((cnt) => (
                         <button
                           key={cnt}
                           type="button"
@@ -991,7 +1014,7 @@ export default function App() {
                               : 'text-slate-300 hover:text-white'
                           }`}
                         >
-                          {cnt} Sites
+                          {cnt}
                         </button>
                       ))}
                     </div>
@@ -1291,22 +1314,20 @@ export default function App() {
                     Start From My GPS (Point X)
                   </button>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handlePullNearestPoles(2)}
-                      disabled={loadingRoute}
-                      className="flex-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
-                    >
-                      + Pull Next 2 Nearest Poles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePullNearestPoles(1)}
-                      disabled={loadingRoute}
-                      className="rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
-                    >
-                      +1
-                    </button>
+                    <span className="text-[11px] font-semibold text-emerald-300 shrink-0">
+                      + Scan Nearby from Last Stop:
+                    </span>
+                    {[2, 3, 5].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => handlePullNearestPoles(cnt)}
+                        disabled={loadingRoute}
+                        className="flex-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer disabled:opacity-40"
+                      >
+                        +{cnt}
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1476,7 +1497,7 @@ export default function App() {
 
         {/* Right Canvas: Interactive Leaflet Map */}
         <section
-          className="no-print relative order-1 md:order-2 w-full h-[45vh] min-h-[280px] shrink-0 md:h-[calc(100vh-61px)]"
+          className="no-print relative order-1 md:order-2 w-full h-[45vh] min-h-[260px] shrink-0 overflow-hidden md:h-[calc(100vh-61px)]"
         >
           <MapCanvas
             stops={stops}
@@ -1491,6 +1512,8 @@ export default function App() {
             selectedIds={selectedIds}
             onToggleSelectSite={handleToggleSelectSite}
             onStartFromHere={handleStartFromPointX}
+            gpsLocation={gpsLocation}
+            onLocateGps={handleLocateGps}
             routeCoordinates={routeCoordinates}
             darkMode={darkMode}
           />

@@ -6,11 +6,19 @@
     <meta name="theme-color" content="#0f172a" />
     <meta name="description" content="SkyRoute KL — Streetlight Route Planner & Night Shift Work Order PWA" />
     <link rel="manifest" href="/SkyRoute/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" href="/SkyRoute/icon-192.png" />
+    <link rel="apple-touch-icon" href="/SkyRoute/icon-192.png" />
     <title>Sky Walker Route Planner</title>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/SkyRoute/sw.js').catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>

@@ -1860,7 +1860,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Skylift Distance Limit & Extra Charge Badge */}
+              {/* Skylift Distance Limit Badge */}
               <div
                 className={`rounded-lg px-2.5 py-2 text-xs font-semibold ${
                   excessKm > 0
@@ -1869,12 +1869,12 @@ export default function App() {
                 }`}
               >
                 {excessKm > 0
-                  ? `Exceeds ${freeLimitKm.toFixed(1)} km by ${excessKm.toFixed(2)} km — Est. +RM ${extraChargeRm.toFixed(2)}`
-                  : `Within ${freeLimitKm.toFixed(1)} km Free Limit — RM 0.00 Extra`}
+                  ? `Exceeds ${freeLimitKm.toFixed(1)} km by ${excessKm.toFixed(2)} km`
+                  : `Within ${freeLimitKm.toFixed(1)} km Free Limit`}
               </div>
 
-              {/* Adjustable Limit & Rate */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              {/* Adjustable Free Limit */}
+              <div className="text-[11px]">
                 <label className="flex items-center justify-between gap-1 text-slate-400">
                   <span>Free Limit (km):</span>
                   <input
@@ -1883,18 +1883,7 @@ export default function App() {
                     min="0"
                     value={freeLimitKm}
                     onChange={(e) => setFreeLimitKm(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-14 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center text-slate-100"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-1 text-slate-400">
-                  <span>Rate (RM/km):</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    value={extraRateRm}
-                    onChange={(e) => setExtraRateRm(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-14 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center text-slate-100"
+                    className="w-16 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center text-slate-100"
                   />
                 </label>
               </div>

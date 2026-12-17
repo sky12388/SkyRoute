@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SkyRoute</string>
+    <string name="title_activity_main">SkyRoute</string>
+    <string name="package_name">com.skyroute.app</string>
+    <string name="custom_url_scheme">com.skyroute.app</string>
+</resources>

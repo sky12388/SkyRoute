@@ -13,6 +13,7 @@ export default function MapCanvas({
   selectedIds,
   onToggleSelectSite,
   onStartFromHere,
+  onAddStop,
   gpsLocation,
   onLocateGps,
   routeCoordinates,
@@ -21,7 +22,12 @@ export default function MapCanvas({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layersRef = useRef({ markers: null, route: null, osm: null, satellite: null });
+  const tempMarkerRef = useRef(null);
   const [mapLayer, setMapLayer] = useState('osm');
+  const [mapSearchQuery, setMapSearchQuery] = useState('');
+  const [mapSearchResults, setMapSearchResults] = useState([]);
+  const [mapSearchLoading, setMapSearchLoading] = useState(false);
+  const [mapSearchError, setMapSearchError] = useState('');
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -252,18 +258,188 @@ export default function MapCanvas({
     }
   }, [stops, allSites, zones, activeZoneColor, bulkMode, selectedIds, routeCoordinates, onToggleSelectSite, onStartFromHere, gpsLocation]);
 
+  const flyToLocation = (lat, lng, label) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tempMarkerRef.current) {
+      tempMarkerRef.current.remove();
+      tempMarkerRef.current = null;
+    }
+    map.flyTo([lat, lng], 17);
+    const popupEl = document.createElement('div');
+    popupEl.className = 'text-xs min-w-[160px] space-y-1.5';
+    const title = document.createElement('div');
+    title.className = 'font-bold text-slate-900';
+    title.textContent = label;
+    popupEl.appendChild(title);
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'flex gap-1.5 pt-1';
+
+    if (onStartFromHere) {
+      const btn1 = document.createElement('button');
+      btn1.type = 'button';
+      btn1.className = 'rounded bg-sky-500 px-2 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 cursor-pointer';
+      btn1.textContent = 'Set as Stop 1';
+      btn1.onclick = () => {
+        onStartFromHere({ lat, lng, label, roadName: label });
+        tempMarkerRef.current?.closePopup();
+      };
+      btnRow.appendChild(btn1);
+    }
+
+    if (onAddStop) {
+      const btn2 = document.createElement('button');
+      btn2.type = 'button';
+      btn2.className = 'rounded bg-amber-500 px-2 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer';
+      btn2.textContent = '+ Add Stop';
+      btn2.onclick = () => {
+        onAddStop({ lat, lng, label, roadName: label });
+        tempMarkerRef.current?.closePopup();
+      };
+      btnRow.appendChild(btn2);
+    }
+
+    popupEl.appendChild(btnRow);
+    tempMarkerRef.current = L.marker([lat, lng]).addTo(map).bindPopup(popupEl).openPopup();
+  };
+
+  const handleMapSearch = async (e) => {
+    e.preventDefault();
+    const q = mapSearchQuery.trim();
+    if (!q) return;
+    setMapSearchError('');
+    setMapSearchResults([]);
+
+    const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = parseFloat(coordMatch[1]);
+      const lng = parseFloat(coordMatch[2]);
+      flyToLocation(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+      return;
+    }
+
+    const qLower = q.toLowerCase();
+    const localMatches = (allSites || [])
+      .filter(
+        (s) =>
+          (s.roadName || '').toLowerCase().includes(qLower) ||
+          (s.siteId || '').toLowerCase().includes(qLower) ||
+          (s.postcode || '').toString().toLowerCase().includes(qLower)
+      )
+      .slice(0, 5);
+
+    if (localMatches.length === 1) {
+      const m = localMatches[0];
+      flyToLocation(m.lat, m.lng, m.roadName || m.siteId || q);
+      return;
+    }
+    if (localMatches.length > 1) {
+      setMapSearchResults(
+        localMatches.map((m) => ({
+          lat: m.lat,
+          lng: m.lng,
+          label: `${m.siteId ? `${m.siteId} - ` : ''}${m.roadName || m.postcode || 'Pole'}`,
+        }))
+      );
+      return;
+    }
+
+    setMapSearchLoading(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=my&limit=5&q=${encodeURIComponent(q)}`
+      );
+      const data = await res.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        setMapSearchError('No location found');
+      } else if (data.length === 1) {
+        flyToLocation(parseFloat(data[0].lat), parseFloat(data[0].lon), data[0].display_name);
+      } else {
+        setMapSearchResults(
+          data.map((d) => ({
+            lat: parseFloat(d.lat),
+            lng: parseFloat(d.lon),
+            label: d.display_name,
+          }))
+        );
+      }
+    } catch {
+      setMapSearchError('Search failed');
+    } finally {
+      setMapSearchLoading(false);
+    }
+  };
+
   return (
     <div className="relative h-full w-full min-h-[260px] print-map-box">
-      {onLocateGps && (
-        <button
-          type="button"
-          onClick={onLocateGps}
-          className="no-print absolute bottom-7 right-3 z-[400] rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-lg border border-slate-300 hover:bg-sky-50 cursor-pointer"
-          title="Center map on my GPS location"
-        >
-          📍 My GPS
-        </button>
-      )}
+      <div className="no-print absolute bottom-7 right-3 z-[400] flex flex-col items-end gap-1 max-w-[calc(100%-24px)]">
+        {(mapSearchResults.length > 0 || mapSearchError) && (
+          <div className="w-64 sm:w-72 rounded-lg bg-white/95 shadow-lg border border-slate-300 overflow-hidden text-xs text-slate-900">
+            {mapSearchError ? (
+              <div className="px-2.5 py-1.5 text-rose-600 font-semibold">{mapSearchError}</div>
+            ) : (
+              mapSearchResults.map((item, idx) => (
+                <button
+                  key={`${item.lat}-${item.lng}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    flyToLocation(item.lat, item.lng, item.label);
+                    setMapSearchResults([]);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-sky-50 border-b last:border-b-0 border-slate-200 truncate cursor-pointer"
+                  title={item.label}
+                >
+                  {item.label}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+        <div className="flex items-center gap-1.5">
+          <form onSubmit={handleMapSearch} className="relative flex items-center">
+            <input
+              type="text"
+              value={mapSearchQuery}
+              onChange={(e) => setMapSearchQuery(e.target.value)}
+              placeholder="Road (5/32a) or Lat, Lng..."
+              className="w-40 sm:w-52 rounded-full bg-white/95 pl-3 pr-12 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 shadow-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            />
+            {mapSearchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMapSearchQuery('');
+                  setMapSearchResults([]);
+                  setMapSearchError('');
+                }}
+                aria-label="Clear map search"
+                className="absolute right-7 text-slate-400 hover:text-slate-700 text-sm font-bold leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={mapSearchLoading}
+              aria-label="Search map"
+              className="absolute right-1.5 rounded-full bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-50"
+            >
+              {mapSearchLoading ? '...' : 'Go'}
+            </button>
+          </form>
+          {onLocateGps && (
+            <button
+              type="button"
+              onClick={onLocateGps}
+              className="shrink-0 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-lg border border-slate-300 hover:bg-sky-50 cursor-pointer"
+              title="Center map on my GPS location"
+            >
+              📍 My GPS
+            </button>
+          )}
+        </div>
+      </div>
       <div
         ref={containerRef}
         className={`h-full w-full z-0 ${darkMode ? 'bg-slate-900' : 'bg-slate-200'}`}

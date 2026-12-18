@@ -2166,6 +2166,18 @@ export default function App() {
             selectedIds={selectedIds}
             onToggleSelectSite={handleToggleSelectSite}
             onStartFromHere={handleStartFromPointX}
+            onAddStop={(loc) => {
+              const newStop = {
+                id: `map-${Date.now()}`,
+                lat: loc.lat,
+                lng: loc.lng,
+                label: loc.label || `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`,
+                roadName: loc.roadName || loc.label || '',
+              };
+              const nextStops = [...stops, newStop];
+              setStops(nextStops);
+              computeRoute(nextStops, false);
+            }}
             gpsLocation={gpsLocation}
             onLocateGps={handleLocateGps}
             routeCoordinates={routeCoordinates}

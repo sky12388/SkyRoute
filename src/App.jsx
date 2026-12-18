@@ -1993,8 +1993,8 @@ export default function App() {
                     <div className="font-bold text-emerald-400">9.5 km</div>
                   </div>
                   <div className="rounded-lg bg-slate-950/50 p-2 border border-slate-800/70">
-                    <div className="text-slate-400 text-[10px]">Surcharge Rate</div>
-                    <div className="font-bold text-amber-300">RM 4.00/km</div>
+                    <div className="text-slate-400 text-[10px]">Extra Mileage</div>
+                    <div className="font-bold text-amber-300">Per km (&gt; 9.5 km)</div>
                   </div>
                   <div className="rounded-lg bg-slate-950/50 p-2 border border-slate-800/70">
                     <div className="text-slate-400 text-[10px]">Default Shift</div>

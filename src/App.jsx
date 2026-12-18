@@ -50,6 +50,7 @@ export default function App() {
 
   const [stops, setStops] = useState([]);
   const [pointXInput, setPointXInput] = useState('');
+  const [bulkSearchQuery, setBulkSearchQuery] = useState('');
   const [pointXCount, setPointXCount] = useState(5);
   const [pointXError, setPointXError] = useState('');
   const [gpsLocation, setGpsLocation] = useState(null);
@@ -243,6 +244,19 @@ export default function App() {
       return !text.includes('belum dibina');
     });
   }, [allSites, excludeBelumDibina]);
+
+  const bulkSearchFilteredSites = useMemo(() => {
+    const q = bulkSearchQuery.trim().toLowerCase();
+    if (!q) return filteredSites;
+    return filteredSites.filter((s) => {
+      return (
+        (s.roadName || '').toLowerCase().includes(q) ||
+        (s.siteId || '').toLowerCase().includes(q) ||
+        (s.owner || '').toLowerCase().includes(q) ||
+        (s.postcode || '').toString().toLowerCase().includes(q)
+      );
+    });
+  }, [filteredSites, bulkSearchQuery]);
 
   const completedCount = useMemo(
     () => filteredSites.filter((s) => s.completed).length,
@@ -1567,6 +1581,52 @@ export default function App() {
                   >
                     Replace / Clear Data
                   </button>
+                </div>
+              )}
+
+              {allSites.length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      value={bulkSearchQuery}
+                      onChange={(e) => setBulkSearchQuery(e.target.value)}
+                      placeholder="Search area, road, postcode or Site ID (e.g. Segambut, 51200)..."
+                      className={`w-full rounded-lg border pl-2.5 pr-7 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
+                        darkMode
+                          ? 'border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                          : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+                      }`}
+                    />
+                    {bulkSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setBulkSearchQuery('')}
+                        aria-label="Clear search"
+                        className="absolute right-2 text-slate-400 hover:text-slate-200 text-sm font-bold leading-none cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  {bulkSearchQuery.trim() && (
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-300">
+                        Found {bulkSearchFilteredSites.length} {bulkSearchFilteredSites.length === 1 ? 'pole' : 'poles'} for &apos;{bulkSearchQuery.trim()}&apos;
+                      </span>
+                      <button
+                        type="button"
+                        disabled={bulkSearchFilteredSites.length === 0 || loadingRoute}
+                        onClick={() => {
+                          setStops(bulkSearchFilteredSites);
+                          computeRoute(bulkSearchFilteredSites, true);
+                        }}
+                        className="shrink-0 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-40"
+                      >
+                        Route Filtered
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

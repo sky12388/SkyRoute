@@ -23,6 +23,7 @@ export default function MapCanvas({
   const mapRef = useRef(null);
   const layersRef = useRef({ markers: null, route: null, osm: null, satellite: null });
   const tempMarkerRef = useRef(null);
+  const flyToRef = useRef(null);
   const [mapLayer, setMapLayer] = useState('osm');
   const [mapSearchQuery, setMapSearchQuery] = useState('');
   const [mapSearchResults, setMapSearchResults] = useState([]);
@@ -61,6 +62,11 @@ export default function MapCanvas({
 
     mapRef.current = map;
     layersRef.current = { markers: markersGroup, route: routeGroup, osm, satellite };
+
+    map.on('click', (e) => {
+      const { lat, lng } = e.latlng;
+      flyToRef.current?.(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    });
 
     const handleResize = () => map.invalidateSize();
     const handlePreparePrint = () => {
@@ -303,6 +309,7 @@ export default function MapCanvas({
     popupEl.appendChild(btnRow);
     tempMarkerRef.current = L.marker([lat, lng]).addTo(map).bindPopup(popupEl).openPopup();
   };
+  flyToRef.current = flyToLocation;
 
   const handleMapSearch = async (e) => {
     e.preventDefault();

@@ -2165,7 +2165,21 @@ export default function App() {
             bulkMode={activeTab === 'bulk' ? bulkMode : 'none'}
             selectedIds={selectedIds}
             onToggleSelectSite={handleToggleSelectSite}
-            onStartFromHere={handleStartFromPointX}
+            onStartFromHere={(loc) => {
+              const coordText = `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`;
+              setPointXInput(coordText);
+              setQuickRows((prev) => {
+                const next = [...prev];
+                next[0] = {
+                  ...(next[0] || {}),
+                  id: next[0]?.id || 'row-0',
+                  label: loc.label || coordText,
+                  coords: coordText,
+                };
+                return next;
+              });
+              handleStartFromPointX(loc);
+            }}
             onAddStop={(loc) => {
               const newStop = {
                 id: `map-${Date.now()}`,
